@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/copy-lab-assets.mjs && next dev",
+    "dev": "node scripts/copy-lab-assets.mjs && next dev -p 3000 -H 0.0.0.0",
     "build": "node scripts/copy-lab-assets.mjs && next build",
-    "start": "next start",
+    "start": "next start -p 3000 -H 0.0.0.0",
     "lint": "eslint",
     "test": "node scripts/copy-lab-assets.mjs && tsx --test src/lib/uf.test.ts src/lib/blood.test.ts src/lib/monitoring.test.ts src/lib/insight.test.ts src/lib/lab-parse.test.ts src/lib/lab-archive.test.ts src/lib/lab-pdf.test.ts src/lib/lab-gemini.test.ts src/lib/lab-extract-auth.test.ts"
   },
@@ -32,7 +32,6 @@
     "unpdf": "^1.9.1"
   },
   "devDependencies": {
-    "@netlify/plugin-nextjs": "^5.16.2",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

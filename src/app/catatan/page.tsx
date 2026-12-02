@@ -48,7 +48,13 @@ export default function Page() {
 
   const patientId = patient?.id
   useEffect(() => {
-    setEntries(patientId ? readEntries(patientId) : [])
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) setEntries(patientId ? readEntries(patientId) : [])
+    })
+    return () => {
+      active = false
+    }
   }, [patientId])
 
   if (profile?.role === "super_admin") {
