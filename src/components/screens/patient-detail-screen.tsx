@@ -40,6 +40,7 @@ export function PatientDetailScreen() {
   const { ready, centres, patients, sessions, labs, removePatient, removeSession, removeLab, profile, source } = useStore()
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<{ kind: "session" | "lab"; id: string; label: string } | null>(null)
   const [sessionId, setSessionId] = useState<string | undefined>()
   const [labId, setLabId] = useState<string | undefined>()
   const [showSession, setShowSession] = useState(false)
@@ -136,6 +137,10 @@ export function PatientDetailScreen() {
             key={`${patient.id}-${sessionId ?? "baru"}`}
             presetPatientId={patient.id}
             presetSessionId={sessionId}
+            onDone={() => {
+              setSessionId(undefined)
+              setShowSession(false)
+            }}
           />
         </div>
       ) : null}
@@ -145,6 +150,10 @@ export function PatientDetailScreen() {
             key={`${patient.id}-${labId ?? "baru"}`}
             presetPatientId={patient.id}
             presetLabId={labId}
+            onDone={() => {
+              setLabId(undefined)
+              setShowLab(false)
+            }}
           />
         </div>
       ) : null}
@@ -195,13 +204,7 @@ export function PatientDetailScreen() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => {
-                        removeSession(session.id)
-                          .then(() => toast.success("Sesi dipadam."))
-                          .catch((error: unknown) =>
-                            toast.error(error instanceof Error ? error.message : "Gagal memadam sesi."),
-                          )
-                      }}
+                      onClick={() => setPendingDelete({ kind: "session", id: session.id, label: `sesi ${formatDate(session.sessionDate)}` })}
                     >
                       Padam
                     </Button>
@@ -240,13 +243,7 @@ export function PatientDetailScreen() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          removeLab(lab.id)
-                            .then(() => toast.success("Rekod darah dipadam."))
-                            .catch((error: unknown) =>
-                              toast.error(error instanceof Error ? error.message : "Gagal memadam."),
-                            )
-                        }}
+                        onClick={() => setPendingDelete({ kind: "lab", id: lab.id, label: `rekod darah ${formatDate(lab.takenOn)}` })}
                       >
                         Padam
                       </Button>
@@ -318,6 +315,31 @@ export function PatientDetailScreen() {
                   .catch((error: unknown) =>
                     toast.error(error instanceof Error ? error.message : "Gagal memadam pesakit."),
                   )
+              }}
+            >
+              Padam
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pendingDelete != null} onOpenChange={(open) => { if (!open) setPendingDelete(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Padam {pendingDelete?.label}?</DialogTitle>
+            <DialogDescription>Rekod ini akan dipadam secara kekal.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>Batal</Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!pendingDelete) return
+                const target = pendingDelete
+                setPendingDelete(null)
+                const work = target.kind === "session" ? removeSession(target.id) : removeLab(target.id)
+                work
+                  .then(() => toast.success(target.kind === "session" ? "Sesi dipadam." : "Rekod darah dipadam."))
+                  .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Gagal memadam."))
               }}
             >
               Padam

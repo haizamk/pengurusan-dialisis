@@ -55,7 +55,7 @@ const CATALOGUE: CatalogueItem[] = [
 ]
 
 const UNIT_PATTERN =
-  /(\b(?:g\s*\/\s*dl|g\s*\/\s*l|mmol\s*\/\s*l|mg\s*\/\s*dl|µmol\s*\/\s*l|μmol\s*\/\s*l|umol\s*\/\s*l|µg\s*\/\s*l|μg\s*\/\s*l|ug\s*\/\s*l|ng\s*\/\s*ml|pmol\s*\/\s*l|pg\s*\/\s*ml|meq\s*\/\s*l|%)\b)/i
+  /(?<![A-Za-z0-9µμ])(g\s*\/\s*dl|g\s*\/\s*l|mmol\s*\/\s*l|mg\s*\/\s*dl|µmol\s*\/\s*l|μmol\s*\/\s*l|umol\s*\/\s*l|µg\s*\/\s*l|μg\s*\/\s*l|ug\s*\/\s*l|ng\s*\/\s*ml|pmol\s*\/\s*l|pg\s*\/\s*ml|meq\s*\/\s*l|%)(?![A-Za-z0-9µμ])/i
 
 const NUMBER_PATTERN = /[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?/g
 const RANGE_PATTERN = /(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)/
@@ -65,9 +65,38 @@ function normaliseUnit(unit: string) {
 }
 
 function parseNumber(token: string) {
-  const normalised = token.includes(",") && !token.includes(".") ? token.replace(",", ".") : token.replace(/,/g, "")
+  const trimmed = token.trim()
+  if (/^[-+]?\d{1,3}(?:,\d{3})+$/.test(trimmed)) {
+    const value = Number(trimmed.replace(/,/g, ""))
+    return Number.isFinite(value) ? value : null
+  }
+  const normalised = trimmed.includes(",") && !trimmed.includes(".") ? trimmed.replace(",", ".") : trimmed.replace(/,/g, "")
   const value = Number(normalised)
   return Number.isFinite(value) ? value : null
+}
+
+const MONTH_INDEX: Record<string, string> = {
+  jan: "01", january: "01", januari: "01",
+  feb: "02", february: "02", februari: "02",
+  mar: "03", march: "03", mac: "03",
+  apr: "04", april: "04",
+  may: "05", mei: "05",
+  jun: "06", june: "06",
+  jul: "07", july: "07", julai: "07",
+  aug: "08", august: "08", ogos: "08",
+  sep: "09", sept: "09", september: "09",
+  oct: "10", october: "10", okt: "10", oktober: "10",
+  nov: "11", november: "11",
+  dec: "12", december: "12", dis: "12", disember: "12",
+}
+
+function validIsoDate(year: string, month: string, day: string): string | null {
+  const m = month.padStart(2, "0")
+  const d = day.padStart(2, "0")
+  const iso = `${year}-${m}-${d}`
+  const parsed = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) return null
+  return iso
 }
 
 function canonicalUnit(unit: string) {
@@ -127,11 +156,22 @@ export function parseLabText(text: string): ParsedReport {
     .map((line) => line.trim())
     .filter(Boolean)
   const dates = lines.flatMap((line) => {
-    const iso = line.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/)
-    if (iso) return [`${iso[1]}-${iso[2]}-${iso[3]}`]
-    const dmy = line.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/)
-    if (dmy) return [`${dmy[3]}-${dmy[2]}-${dmy[1]}`]
-    return []
+    const found: string[] = []
+    for (const iso of line.matchAll(/\b(20\d{2})-(\d{2})-(\d{2})\b/g)) {
+      const valid = validIsoDate(iso[1], iso[2], iso[3])
+      if (valid) found.push(valid)
+    }
+    for (const dmy of line.matchAll(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/g)) {
+      const valid = validIsoDate(dmy[3], dmy[2], dmy[1])
+      if (valid) found.push(valid)
+    }
+    for (const named of line.matchAll(/\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(20\d{2})\b/g)) {
+      const month = MONTH_INDEX[named[2].toLowerCase()]
+      if (!month) continue
+      const valid = validIsoDate(named[3], month, named[1])
+      if (valid) found.push(valid)
+    }
+    return found
   })
   const uniqueDates = [...new Set(dates)]
   const observations: ParsedObservation[] = []

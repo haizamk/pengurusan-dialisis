@@ -1,13 +1,14 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
+import { Eye, EyeOff } from "lucide-react"
 import { ChoiceSelect } from "@/components/choice-select"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { generatePassword } from "@/lib/auth-client"
 import { listCentres } from "@/lib/db"
-import { generatePassword } from "@/lib/supabase"
 import { useStore } from "@/lib/store"
 import type { AccessType, Centre, Sex } from "@/lib/types"
 
@@ -124,9 +125,9 @@ export function LoginScreen() {
                 }}
               >
                 <Field label="Alamat emel" id="emel">
-                  <Input id="emel" type="email" autoComplete="username" required placeholder="nama@contoh.com" className="h-12 rounded-xl border-slate-200 bg-slate-50/70 px-4 text-base shadow-none transition focus-visible:bg-white" value={email} onChange={(event) => setEmail(event.target.value)} />
+                  <Input id="emel" type="email" autoComplete="username" required placeholder="nama@contoh.com" className="h-12 rounded-xl border-slate-300 bg-slate-50/70 px-4 text-base text-slate-900 shadow-none transition placeholder:text-slate-400 focus-visible:border-teal-700 focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-teal-700/20" value={email} onChange={(event) => setEmail(event.target.value)} />
                 </Field>
-                <PasswordField id="kata-laluan" value={password} onChange={setPassword} autoComplete="current-password" />
+                <PasswordField id="kata-laluan" value={password} onChange={setPassword} autoComplete="current-password" allowGenerate={false} />
                 {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
                 <Button type="submit" className="h-12 rounded-xl bg-[#0f6674] text-base font-semibold !text-white shadow-md shadow-teal-900/15 transition hover:bg-[#0b5360] hover:!text-white focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2" disabled={busy}>
                   {busy ? "Sedang masuk…" : "Log masuk ke portal"}
@@ -177,6 +178,9 @@ export function LoginScreen() {
   )
 }
 
+const LIGHT_INPUT = "h-11 rounded-xl border-slate-300 bg-white px-3 text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:border-teal-700 focus-visible:ring-2 focus-visible:ring-teal-700/20"
+const LIGHT_SELECT = "rounded-xl border-slate-300 bg-white text-slate-900 shadow-none data-[placeholder]:text-slate-400"
+
 function PatientRegister({
   centres,
   centreError,
@@ -206,7 +210,7 @@ function PatientRegister({
       onSubmit={(event) => {
         event.preventDefault()
         const dryWeightKg = Number(dryWeight)
-        if (!sex || !centreId || !Number.isFinite(dryWeightKg) || dryWeightKg <= 0) return
+        if (!sex || !centreId || !Number.isFinite(dryWeightKg) || dryWeightKg < 20 || dryWeightKg > 200) return
         void signUpPatient({
           fullName,
           email,
@@ -223,27 +227,28 @@ function PatientRegister({
         }).catch(() => undefined)
       }}
     >
-      <p className="text-sm leading-6 text-muted-foreground">
+      <p className="text-sm leading-6 text-slate-600">
         Kata laluan ini milik anda. Selepas super admin meluluskan, anda log masuk dan mengisi sesi serta rekod darah sendiri.
       </p>
       <Field label="Nama penuh" id="nama">
-        <Input id="nama" required className="h-11" value={fullName} onChange={(event) => setFullName(event.target.value)} />
+        <Input id="nama" required className={LIGHT_INPUT} value={fullName} onChange={(event) => setFullName(event.target.value)} />
       </Field>
       <Field label="Emel" id="emel-daftar">
-        <Input id="emel-daftar" type="email" required className="h-11" value={email} onChange={(event) => setEmail(event.target.value)} />
+        <Input id="emel-daftar" type="email" required className={LIGHT_INPUT} value={email} onChange={(event) => setEmail(event.target.value)} />
       </Field>
-      <PasswordField id="kata-laluan-daftar" value={password} onChange={setPassword} autoComplete="new-password" />
+      <PasswordField id="kata-laluan-daftar" value={password} onChange={setPassword} autoComplete="new-password" allowGenerate />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Telefon" id="telefon">
-          <Input id="telefon" className="h-11" value={phone} onChange={(event) => setPhone(event.target.value)} />
+          <Input id="telefon" className={LIGHT_INPUT} value={phone} onChange={(event) => setPhone(event.target.value)} />
         </Field>
         <Field label="Tarikh lahir" id="lahir">
-          <Input id="lahir" type="date" required className="h-11" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} />
+          <Input id="lahir" type="date" required className={LIGHT_INPUT} value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} />
         </Field>
       </div>
       <Field label="Jantina" id="jantina">
         <ChoiceSelect
           id="jantina"
+          className={LIGHT_SELECT}
           value={sex}
           onChange={(value) => setSex(value as Sex)}
           placeholder="Pilih jantina"
@@ -256,20 +261,27 @@ function PatientRegister({
       <Field label="Centre dialisis" id="centre">
         <ChoiceSelect
           id="centre"
+          className={LIGHT_SELECT}
           value={centreId}
           onChange={setCentreId}
           placeholder="Pilih centre"
           options={centres.map((centre) => ({ value: centre.id, label: `${centre.name}, ${centre.city}` }))}
         />
       </Field>
-      {centreError ? <p className="text-sm text-destructive">{centreError}</p> : null}
+      {centres.length === 0 && !centreError ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Belum ada centre dialisis didaftarkan. Super admin perlu menambah centre terlebih dahulu sebelum pendaftaran pesakit dibuka.
+        </p>
+      ) : null}
+      {centreError ? <p className="text-sm text-rose-700">{centreError}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Berat kering (kg)" id="kering">
-          <Input id="kering" type="number" inputMode="decimal" min={1} step="0.1" required className="h-11" value={dryWeight} onChange={(event) => setDryWeight(event.target.value)} />
+          <Input id="kering" type="number" inputMode="decimal" min={20} max={200} step="0.1" required className={LIGHT_INPUT} value={dryWeight} onChange={(event) => setDryWeight(event.target.value)} />
         </Field>
         <Field label="Tapak" id="tapak-jenis">
           <ChoiceSelect
             id="tapak-jenis"
+            className={LIGHT_SELECT}
             value={accessType}
             onChange={(value) => setAccessType(value as AccessType)}
             placeholder="Jenis tapak"
@@ -282,20 +294,20 @@ function PatientRegister({
         </Field>
       </div>
       <Field label="Lokasi tapak" id="lokasi">
-        <Input id="lokasi" className="h-11" placeholder="Contoh: lengan kiri" value={accessSite} onChange={(event) => setAccessSite(event.target.value)} />
+        <Input id="lokasi" className={LIGHT_INPUT} placeholder="Contoh: lengan kiri" value={accessSite} onChange={(event) => setAccessSite(event.target.value)} />
       </Field>
       <Field label="Jadual dialisis" id="jadual">
-        <Input id="jadual" className="h-11" placeholder="Contoh: Isnin, Rabu, Jumaat" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
+        <Input id="jadual" className={LIGHT_INPUT} placeholder="Contoh: Isnin, Rabu, Jumaat" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
       </Field>
       <Field label="Diagnosis" id="diagnosis">
-        <Input id="diagnosis" className="h-11" value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} />
+        <Input id="diagnosis" className={LIGHT_INPUT} value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} />
       </Field>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="h-11" disabled={busy || !sex || !centreId}>
+        <Button type="submit" className="h-11 rounded-xl bg-[#0f6674] !text-white hover:bg-[#0b5360]" disabled={busy || !sex || !centreId}>
           {busy ? "Sedang mendaftar…" : "Hantar permohonan"}
         </Button>
-        <Button type="button" variant="outline" className="h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" className="h-11 rounded-xl border-slate-300 bg-white !text-slate-800 hover:bg-slate-100" onClick={onCancel}>
           Kembali
         </Button>
       </div>
@@ -317,22 +329,22 @@ function AdminRegister({ onCancel }: { onCancel: () => void }) {
         void signUpSuperAdmin(fullName, email, password).catch(() => undefined)
       }}
     >
-      <p className="text-sm leading-6 text-muted-foreground">
-        Akaun ini hanya dicipta sekali. Super admin meluluskan permohonan. Pesakit mengurus rekod sendiri selepas lulus.
+      <p className="text-sm leading-6 text-slate-600">
+        Akaun ini hanya dicipta sekali. Super admin mengurus centre dan meluluskan permohonan pesakit.
       </p>
       <Field label="Nama" id="nama-admin">
-        <Input id="nama-admin" required className="h-11" value={fullName} onChange={(event) => setFullName(event.target.value)} />
+        <Input id="nama-admin" required className={LIGHT_INPUT} value={fullName} onChange={(event) => setFullName(event.target.value)} />
       </Field>
       <Field label="Emel" id="emel-admin">
-        <Input id="emel-admin" type="email" required className="h-11" value={email} onChange={(event) => setEmail(event.target.value)} />
+        <Input id="emel-admin" type="email" required className={LIGHT_INPUT} value={email} onChange={(event) => setEmail(event.target.value)} />
       </Field>
-      <PasswordField id="kata-laluan-admin" value={password} onChange={setPassword} autoComplete="new-password" />
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <PasswordField id="kata-laluan-admin" value={password} onChange={setPassword} autoComplete="new-password" allowGenerate />
+      {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="h-11" disabled={busy}>
+        <Button type="submit" className="h-11 rounded-xl bg-[#0f6674] !text-white hover:bg-[#0b5360]" disabled={busy}>
           {busy ? "Sedang mencipta…" : "Cipta super admin"}
         </Button>
-        <Button type="button" variant="outline" className="h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" className="h-11 rounded-xl border-slate-300 bg-white !text-slate-800 hover:bg-slate-100" onClick={onCancel}>
           Kembali
         </Button>
       </div>
@@ -345,7 +357,7 @@ export function AccountGate() {
   return (
     <StatusCard
       title="Akaun belum siap"
-      body={`${accountEmail ?? "Akaun ini"} sudah log masuk, tetapi tiada permohonan yang dijumpai. Jalankan supabase/access.sql jika jadual akaun belum wujud, kemudian daftar semula.`}
+      body={`${accountEmail ?? "Akaun ini"} sudah log masuk, tetapi tiada profil permohonan yang dipautkan. Hubungi pentadbir sistem untuk semakan.`}
       error={error}
       busy={busy}
       onSignOut={() => void signOut()}
@@ -411,7 +423,7 @@ function StatusCard({
 function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="text-slate-800">{label}</Label>
       {children}
     </div>
   )
@@ -422,23 +434,25 @@ function PasswordField({
   value,
   onChange,
   autoComplete,
+  allowGenerate = true,
 }: {
   id: string
   value: string
   onChange: (value: string) => void
   autoComplete: string
+  allowGenerate?: boolean
 }) {
   const [visible, setVisible] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>Kata laluan</Label>
+      <Label htmlFor={id} className="text-slate-800">Kata laluan</Label>
       <div className="flex gap-2">
         <Input
           id={id}
           type={visible ? "text" : "password"}
           autoComplete={autoComplete}
           required
-          minLength={8}
+          minLength={allowGenerate ? 8 : 1}
           className="h-12 min-w-0 flex-1 rounded-xl border-slate-300 bg-white px-4 text-base text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:border-teal-700 focus-visible:ring-2 focus-visible:ring-teal-700/20"
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -446,17 +460,30 @@ function PasswordField({
         <Button
           type="button"
           variant="outline"
-          className="h-12 shrink-0 rounded-xl border-slate-300 bg-white px-4 text-sm font-semibold !text-slate-800 hover:bg-slate-100 hover:!text-slate-900 focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
-          onClick={() => {
-            const next = generatePassword()
-            onChange(next)
-            setVisible(true)
-          }}
+          aria-label={visible ? "Sembunyikan kata laluan" : "Tunjuk kata laluan"}
+          className="h-12 shrink-0 rounded-xl border-slate-300 bg-white px-3 !text-slate-700 hover:bg-slate-100 hover:!text-slate-900 focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
+          onClick={() => setVisible((current) => !current)}
         >
-          Jana
+          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </Button>
+        {allowGenerate ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 shrink-0 rounded-xl border-slate-300 bg-white px-4 text-sm font-semibold !text-slate-800 hover:bg-slate-100 hover:!text-slate-900 focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
+            onClick={() => {
+              const next = generatePassword()
+              onChange(next)
+              setVisible(true)
+            }}
+          >
+            Jana
+          </Button>
+        ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">Sekurang-kurangnya 8 aksara. Simpan kata laluan yang dijana.</p>
+      {allowGenerate ? (
+        <p className="text-xs text-slate-600">Sekurang-kurangnya 8 aksara. Simpan kata laluan yang dijana.</p>
+      ) : null}
     </div>
   )
 }

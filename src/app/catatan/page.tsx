@@ -159,7 +159,7 @@ export default function Page() {
         )}
       </section>
       <aside className="rounded-2xl border border-border/70 bg-secondary/30 p-4 text-sm leading-6 text-muted-foreground">
-        Maklumat ini disimpan pada peranti dan pelayar yang digunakan. Ia tidak disegerakkan ke Supabase atau dipaparkan kepada pusat dialisis.
+        Maklumat ini disimpan pada peranti dan pelayar yang digunakan. Ia tidak disegerakkan ke pelayan atau dipaparkan kepada pusat dialisis.
       </aside>
     </div>
   )

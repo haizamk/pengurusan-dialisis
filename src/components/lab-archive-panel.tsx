@@ -18,25 +18,34 @@ import {
   type ConfirmedResult,
 } from "@/lib/lab-analysis"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   BLOOD_RECORD_FIELDS,
   applyConfirmation,
   applyReextraction,
-  draftFromText,
   auditChange,
+  deleteLabDocument,
+  draftFromText,
   loadLabArchive,
   openLabDocument,
   saveLabImport,
   savePatientArchive,
+  serverLabDocumentUrl,
   withoutDuplicateConfirmed,
   type ArchiveData,
   type LabDocument,
   type LabObservation,
 } from "@/lib/lab-archive"
-import { LAB_PARAMETERS, validateLabFile } from "@/lib/lab-parse"
+import { LAB_PARAMETERS, parseLabNumber, validateLabFile } from "@/lib/lab-parse"
 import { extractReport, PATIENT_STATUS, type ExtractionDiagnostic } from "@/lib/pdf-text"
 import type { ParsedObservation } from "@/lib/lab-parse"
 import { useStore } from "@/lib/store"
-import { getSupabase } from "@/lib/supabase"
 import type { BloodRecord } from "@/lib/types"
 import { formatDate } from "@/lib/format"
 
@@ -53,10 +62,11 @@ export function useOwnPatient() {
 }
 
 export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analysis", "history"] }: { sections?: Section[] }) {
-  const { patientId, blocked, patients, labs, saveLab, profile, chosen, setChosen } = useOwnPatient()
+  const { patientId, blocked, patients, labs, saveLab, profile, chosen, setChosen, source } = useOwnPatient()
   const [data, setData] = useState<ArchiveData | null>(null)
   const [cloudNote, setCloudNote] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [deletingDoc, setDeletingDoc] = useState<LabDocument | null>(null)
   const [duplicateFile, setDuplicateFile] = useState<File | null>(null)
   const [reading, setReading] = useState(false)
   const [uploadStage, setUploadStage] = useState<"validating" | "archiving" | "extracting" | "saving" | "done" | "error" | null>(null)
@@ -67,21 +77,27 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   const [today, setToday] = useState("")
   const pendingLabs = useRef(new Map<string, BloodRecord>())
   const readingRef = useRef(false)
+  const dataRef = useRef<ArchiveData | null>(null)
   const showDiagnostics = useSyncExternalStore(subscribeDiagnostics, readDiagnostics, () => false)
+
+  useEffect(() => {
+    dataRef.current = data
+  }, [data])
 
   useEffect(() => {
     if (!patientId) return
     pendingLabs.current.clear()
     let cancel = false
-    void loadLabArchive(patientId).then((result) => {
+    void loadLabArchive(patientId, source).then((result) => {
       if (cancel) return
+      dataRef.current = result.data
       setData(result.data)
       setCloudNote(result.cloudNote)
     })
     return () => {
       cancel = true
     }
-  }, [patientId])
+  }, [patientId, source])
 
   const ownLabs = useMemo(() => labs.filter((item) => item.patientId === patientId), [labs, patientId])
   const activeObservations = useMemo(
@@ -107,8 +123,9 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
 
   async function commit(next: ArchiveData) {
     if (!patientId) return
+    dataRef.current = next
     setData(next)
-    const note = await savePatientArchive(patientId, next)
+    const note = await savePatientArchive(patientId, next, source)
     if (note) setCloudNote(note)
   }
 
@@ -137,7 +154,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         extractionStatus: "gagal",
         processingStatus: "membaca",
         allowDuplicate,
-      })
+      }, source)
       if (stored.error) {
         setUploadStage("error")
         toast.error(stored.error)
@@ -151,7 +168,8 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       }
       setDuplicateFile(null)
       if (stored.cloudNote) setCloudNote(stored.cloudNote)
-      const loaded = await loadLabArchive(patientId)
+      const loaded = await loadLabArchive(patientId, source)
+      dataRef.current = loaded.data
       setData(loaded.data)
       if (loaded.cloudNote) setCloudNote(loaded.cloudNote)
       const document = stored.document
@@ -191,7 +209,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         reportDate,
         dateUncertain,
       })
-      const current = loaded.data
+      const current = dataRef.current ?? loaded.data
       setUploadStage("saving")
       await commit(applyReextraction(current, document.id, draft))
       if (draft.observations.length > 0) {
@@ -211,11 +229,11 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   }
 
   async function reread(document: LabDocument) {
-    if (!data || !patientId || readingRef.current) return
+    if (!dataRef.current || !patientId || readingRef.current) return
     readingRef.current = true
     setReading(true)
     try {
-      const blob = await openLabDocument(document)
+      const blob = await openLabDocument(document, source)
       if (!blob) {
         toast.error("Fail asal tidak dijumpai. Laporan yang dimuat naik tidak dipadam.")
         return
@@ -238,7 +256,9 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         reportDate: outcome.reportDate,
         dateUncertain: outcome.dateUncertain,
       })
-      await commit(applyReextraction(data, document.id, draft))
+      const latest = dataRef.current
+      if (!latest) return
+      await commit(applyReextraction(latest, document.id, draft))
       if (draft.observations.length > 0) toast.success(PATIENT_STATUS.found)
       else toast.message(PATIENT_STATUS.failed)
     } finally {
@@ -248,7 +268,8 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   }
 
   async function confirmRow(row: LabObservation, draft: ReviewDraft) {
-    if (!data || !patientId) return
+    const latest = dataRef.current
+    if (!latest || !patientId) return
     if (!draft.accept) {
       toast.error("Tandakan bahawa anda telah menyemak nilai pada laporan.")
       return
@@ -257,10 +278,14 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       toast.error("Nilai kosong tidak disimpan, termasuk sebagai sifar.")
       return
     }
-    const value = Number(draft.value.replace(",", "."))
+    const parsedValue = parseLabNumber(draft.value)
+    if (parsedValue == null) {
+      toast.error("Nilai tidak sah.")
+      return
+    }
     const updatedAt = new Date().toISOString()
     const result = applyConfirmation(row, {
-      value,
+      value: parsedValue,
       unit: draft.unit,
       takenOn: draft.takenOn,
       standardKey: draft.standardKey || null,
@@ -272,16 +297,16 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       toast.error(result.error)
       return
     }
-    const others = data.observations.filter((item) => item.id !== row.id)
+    const others = latest.observations.filter((item) => item.id !== row.id)
     const { skipped } = withoutDuplicateConfirmed(others, [result.row])
     if (skipped.length > 0) {
       toast.message("Keputusan yang sama sudah disahkan. Salinan baharu tidak ditambah.")
       return
     }
     const audit = auditChange(row, result.row, updatedAt)
-    const observations = data.observations.map((item) => (item.id === row.id ? result.row : item))
-    const documents = data.documents.map((item) => item.id === row.documentId ? { ...item, reviewStatus: documentStatus(observations, item.id) } : item)
-    await commit({ ...data, documents, observations, audits: audit ? [...data.audits, audit] : data.audits })
+    const observations = latest.observations.map((item) => (item.id === row.id ? result.row : item))
+    const documents = latest.documents.map((item) => item.id === row.documentId ? { ...item, reviewStatus: documentStatus(observations, item.id) } : item)
+    await commit({ ...latest, documents, observations, audits: audit ? [...latest.audits, audit] : latest.audits })
     await mirrorBloodRecord(result.row, documents.find((item) => item.id === row.documentId)?.fileName ?? "laporan")
     toast.success("Keputusan disahkan dan disimpan.")
   }
@@ -314,7 +339,8 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   }
 
   async function addManual(documentId: string | null) {
-    if (!data || !patientId) return
+    const latest = dataRef.current
+    if (!latest || !patientId) return
     const now = new Date().toISOString()
     const row: LabObservation = {
       id: crypto.randomUUID(),
@@ -335,25 +361,24 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       createdAt: now,
       updatedAt: now,
     }
-    await commit({ ...data, observations: [...data.observations, row] })
+    await commit({ ...latest, observations: [...latest.observations, row] })
   }
 
   async function saveAnalysis() {
-    if (!data || !patientId || confirmed.length === 0 || analysing) return
+    const latest = dataRef.current
+    if (!latest || !patientId || confirmed.length === 0 || analysing) return
     setAnalysing(true)
     setAnalysisStage("session")
     try {
-      const supabase = getSupabase()
-      const session = await supabase?.auth.getSession()
-      const token = session?.data.session?.access_token
-      if (!token) {
-        toast.error("Sesi log masuk tamat. Log masuk semula sebelum menjana analisis AI.")
+      if (source !== "server") {
+        toast.error("Analisis AI memerlukan sambungan pelayan PostgreSQL dan OPENROUTER_API_KEY.")
         return
       }
       setAnalysisStage("sending")
       const response = await fetch("/api/lab-analysis", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({
           results: confirmed.map((item) => ({
             key: item.standardKey,
@@ -366,7 +391,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         }),
       })
       setAnalysisStage("analysing")
-      const result = await response.json() as {
+      const result = (await response.json()) as {
         error?: string
         version?: string
         summary?: string
@@ -390,7 +415,8 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         parameterKeys: result.parameters.map((item) => item.key),
         body: result,
       }
-      await commit({ ...data, analyses: [stored, ...data.analyses] })
+      const current = dataRef.current ?? latest
+      await commit({ ...current, analyses: [stored, ...current.analyses] })
       toast.success("Analisis AI bagi semua keputusan berjaya disimpan.")
     } catch {
       toast.error("Tidak dapat menjana analisis AI. Rekod asal kekal selamat.")
@@ -401,7 +427,11 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   }
 
   async function openDocument(document: LabDocument) {
-    const blob = await openLabDocument(document)
+    if (source === "server") {
+      window.open(serverLabDocumentUrl(document.id), "_blank", "noopener,noreferrer")
+      return
+    }
+    const blob = await openLabDocument(document, source)
     if (!blob) {
       toast.error("Fail laporan tidak dijumpai dalam simpanan akaun ini.")
       return
@@ -409,6 +439,30 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
     const url = URL.createObjectURL(blob)
     window.open(url, "_blank", "noopener,noreferrer")
     window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
+
+  async function confirmDeleteDocument() {
+    if (!deletingDoc || !patientId || !dataRef.current) return
+    const target = deletingDoc
+    setDeletingDoc(null)
+    try {
+      await deleteLabDocument(patientId, target.id, source)
+      const latest = dataRef.current
+      if (!latest) return
+      const next: ArchiveData = {
+        ...latest,
+        documents: latest.documents.filter((item) => item.id !== target.id),
+        observations: latest.observations
+          .filter((item) => !(item.documentId === target.id && item.status !== "disahkan"))
+          .map((item) => (item.documentId === target.id ? { ...item, documentId: null } : item)),
+      }
+      dataRef.current = next
+      setData(next)
+      if (activeId === target.id) setActiveId(null)
+      toast.success("Dokumen laporan dipadam.")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal memadam dokumen.")
+    }
   }
 
   const active = data?.documents.find((item) => item.id === activeId) ?? null
@@ -455,7 +509,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
                 {[
                   ["validating", "Semak jenis dan saiz fail"],
                   ["archiving", "Simpan fail asal ke arkib pesakit"],
-                  ["extracting", "Ekstrak teks dengan Gemini / PDF / OCR"],
+                  ["extracting", "Ekstrak teks dengan AI (OpenRouter) / PDF / OCR"],
                   ["saving", "Simpan bacaan untuk semakan manual"],
                 ].map(([stage, label], index) => {
                   const stages = ["validating", "archiving", "extracting", "saving"]
@@ -508,6 +562,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
                     <Button type="button" variant="outline" className="!h-12" onClick={() => void openDocument(document)}>Buka fail</Button>
                     <Button type="button" variant="outline" className="!h-12" disabled={reading} onClick={() => void reread(document)}>Cuba baca semula</Button>
                     <Button type="button" className="!h-12" onClick={() => setActiveId(document.id)}>Semak</Button>
+                    <Button type="button" variant="ghost" className="!h-12 text-destructive hover:text-destructive" disabled={reading} onClick={() => setDeletingDoc(document)}>Padam</Button>
                   </div>
                 </div>
               </article>
@@ -600,7 +655,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
                 {[
                   ["session", "Sahkan sesi pesakit"],
                   ["sending", "Hantar keputusan yang disahkan"],
-                  ["analysing", "Gemini menganalisis setiap parameter"],
+                  ["analysing", "AI (OpenRouter) menganalisis setiap parameter"],
                   ["saving", "Simpan analisis dan tip pemakanan"],
                 ].map(([stage, label], index) => {
                   const stages = ["session", "sending", "analysing", "saving"]
@@ -612,7 +667,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
           ) : null}
           {(data?.analyses ?? []).map((item) => {
             const body = item.body as { parameters?: Array<{ key?: string; label?: string; value?: number; unit?: string; date?: string; status?: string; interpretation?: string; foodTips?: string[]; followUp?: string }> }
-            const aiParameters = item.version.startsWith("gemini-") ? body.parameters ?? [] : []
+            const aiParameters = item.version.startsWith("openrouter-") || item.version.startsWith("gemini-") ? body.parameters ?? [] : []
             return (
               <article key={item.id} className="rounded-2xl bg-muted p-4 text-sm leading-6">
                 <p className="font-medium">Disimpan {formatDate(item.createdAt.slice(0, 10))} {item.createdAt.slice(11, 16)} · {item.version}</p>
@@ -635,6 +690,21 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       ) : null}
 
       {sections.includes("diet") ? <DietEducation notes={live.diet} disclaimer={live.disclaimer} /> : null}
+
+      <Dialog open={deletingDoc != null} onOpenChange={(open) => { if (!open) setDeletingDoc(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Padam laporan makmal?</DialogTitle>
+            <DialogDescription>
+              Fail {deletingDoc?.fileName ?? ""} dan draf yang belum disahkan akan dipadam. Keputusan yang telah disahkan kekal dalam sejarah rekod darah anda.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeletingDoc(null)}>Batal</Button>
+            <Button variant="destructive" onClick={() => void confirmDeleteDocument()}>Padam laporan</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

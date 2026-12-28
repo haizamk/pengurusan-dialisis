@@ -80,15 +80,24 @@ function fromLab(lab: BloodRecord): Draft {
 export function LabEditor({
   presetPatientId,
   presetLabId,
+  onDone,
 }: {
   presetPatientId?: string
   presetLabId?: string
+  onDone?: () => void
 }) {
-  const { patients, labs, saveLab } = useStore()
+  const { patients, labs, saveLab, profile } = useStore()
   const [draft, setDraft] = useState<Draft>(() => {
     const existing = presetLabId ? labs.find((lab) => lab.id === presetLabId) : null
     if (existing) return fromLab(existing)
-    return { ...blank(), patientId: presetPatientId ?? "" }
+    const defaultPatientId =
+      presetPatientId ??
+      (profile?.role === "pesakit" && profile.patientId
+        ? profile.patientId
+        : patients.length === 1
+          ? patients[0].id
+          : "")
+    return { ...blank(), patientId: defaultPatientId }
   })
 
   const parsed = useMemo(() => {
@@ -139,7 +148,8 @@ export function LabEditor({
     try {
       await saveLab(next, draft.id ? "update" : "insert")
       toast.success(draft.id ? "Rekod darah dikemas kini." : "Rekod darah disimpan.")
-      if (!draft.id) setDraft({ ...blank(), patientId: draft.patientId })
+      if (draft.id) onDone?.()
+      else setDraft({ ...blank(), patientId: draft.patientId })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal menyimpan rekod darah.")
     }
@@ -221,9 +231,16 @@ export function LabEditor({
           onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))}
         />
       </Field>
-      <Button type="submit" className="h-11">
-        {draft.id ? "Simpan perubahan" : "Simpan rekod darah"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" className="h-11 flex-1">
+          {draft.id ? "Simpan perubahan" : "Simpan rekod darah"}
+        </Button>
+        {draft.id && onDone ? (
+          <Button type="button" variant="outline" className="h-11" onClick={onDone}>
+            Batal ubah
+          </Button>
+        ) : null}
+      </div>
     </form>
   )
 }

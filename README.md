@@ -1,89 +1,60 @@
 # Pengurusan Pesakit Dialisis
 
-Aplikasi web untuk memantau pesakit hemodialisis dari beberapa centre. Ia merekod sesi dialisis, rekod darah, dan mengira UF seterusnya berbanding berat kering. Ada juga tip makanan dan penjagaan tapak fistula, graft, serta kateter.
+Aplikasi web pengurusan pesakit hemodialisis berasaskan **Next.js 16 (standalone)**, **PostgreSQL 16**, **storan volum kekal**, dan **OpenRouter AI**, sedia dijalankan sendiri (self-hosted) melalui **Docker / Coolify**.
 
-Data contoh sepuluh pesakit rekaan dimuatkan pada pelayar. Ia bukan rekod klinikal.
+> **Penafian keselamatan klinikal:** Analisis makmal dan petunjuk pemakanan dalam aplikasi ini hanya untuk tujuan rujukan pesakit dan pusat dialisis. Ia tidak menggantikan nasihat doktor atau pakar nefrologi dan tidak menetapkan atau mengubah dos ubat.
 
-## Teknologi
+## Seni Bina
 
-| Lapisan | Pilihan | Sebab |
-| --- | --- | --- |
-| Antara muka | Next.js, React, TypeScript | Satu projek untuk halaman dan borang. Sesuai untuk Netlify dan Vercel. |
-| Gaya | Tailwind CSS dan shadcn/ui | Komponen borang, dialog, dan jadual yang boleh diubah. |
-| Carta | Recharts | Trend berat tiba, berat selepas, dan berat kering. |
-| Pangkalan data | Supabase (Postgres) | Beberapa centre, hubungan pesakit–sesi–darah, dan polisi akses pada baris. |
-| Hos | Netlify | `netlify.toml` sedia dengan pemalam Next.js. |
+- **Aplikasi & API:** Next.js 16.4.2 (`output: "standalone"`) pada port `3000` dengan Route Handlers teresahkan (`HttpOnly` cookie sesi `ppd_session`, kata laluan di-hash dengan `scrypt`).
+- **Pangkalan Data:** PostgreSQL 16 kendiri (`pg`). Skema dan migrasi disimpan dalam [`db/migrations/001_init.sql`](db/migrations/001_init.sql) dan dijalankan secara automatik oleh [`db/migrate.mjs`](db/migrate.mjs) semasa kontena bermula.
+- **Storan Laporan Makmal:** Fail PDF/JPG/PNG (sehingga 20 MB) disimpan pada volum kekal di laluan `LAB_STORAGE_DIR` (lalai `/data/lab-reports`).
+- **AI & Ekstraksi Laporan (OpenRouter):** Menggunakan `OPENROUTER_API_KEY` untuk ekstraksi PDF (plugin `file-parser` dengan enjin `mistral-ocr`) serta analisis laporan makmal (`image_url` untuk JPG/PNG). OCR tempatan (`tesseract.js`) boleh digunakan sebagai sandaran jika diperlukan.
 
-Supabase dipilih kerana data ini berjadual: centre, pesakit, sesi, dan makmal. Postgres menguatkuasakan hubungan dan keunikan satu sesi bagi setiap pesakit pada satu tarikh. Polisi baris boleh dihadkan kepada staf centre tertentu apabila log masuk ditambah. Kunci `service_role` tidak digunakan dalam pelayar.
+## Pemboleh Ubah Persekitaran
 
-Jika pembolehubah Supabase kosong, aplikasi menyimpan data dalam `localStorage`. Sambungan tidak wajib untuk mencuba aplikasi. Apabila Supabase diisi, pesakit mendaftar sendiri dan super admin meluluskan permohonan.
+Salin `.env.example` ke `.env.local` (untuk pembangunan tempatan) atau tetapkan pada Coolify:
 
-## Jalankan tempatan
+| Pemboleh Ubah | Penerangan |
+| --- | --- |
+| `DATABASE_URL` | Rentetan sambungan PostgreSQL 16 (contoh: `postgres://dialisis:...@host:5432/dialisis`) |
+| `SESSION_SECRET` | Kunci rawak 64 hex untuk hash token sesi (`openssl rand -hex 32`) |
+| `LAB_STORAGE_DIR` | Direktori simpanan fail makmal pada pelayan (produksi: `/data/lab-reports`) |
+| `OPENROUTER_API_KEY` | Kunci API OpenRouter untuk ekstraksi PDF/imej dan analisis makmal |
+| `OPENROUTER_EXTRACT_MODEL` | Model OpenRouter untuk ekstraksi (lalai: `google/gemini-2.5-flash`) |
+| `OPENROUTER_ANALYSIS_MODEL` | Model OpenRouter untuk analisis (lalai: `google/gemini-2.5-flash`) |
+| `OPENROUTER_PDF_ENGINE` | Enjin PDF OpenRouter: `mistral-ocr` (lalai), `cloudflare-ai`, atau `native` |
+| `APP_URL` | URL awam aplikasi (pilihan, header `HTTP-Referer` untuk OpenRouter) |
+| `COOKIE_SECURE` | `auto` (ikut `x-forwarded-proto`), `true`, atau `false` |
+| `PPD_OCR` | `on` atau `off` untuk sandaran OCR tempatan |
+
+## Pembangunan Tempatan
 
 ```bash
 npm install
-npm run dev
+npm run migrate   # jalankan migrasi PostgreSQL (jika DATABASE_URL ditetapkan)
+npm run dev       # http://localhost:3000
 ```
 
-Buka `http://127.0.0.1:47231` jika pelayan dimulakan dengan port itu, atau port yang Next.js paparkan.
+## Ujian & Semakan
 
 ```bash
 npm test
+npm run build
+npx tsc --noEmit
 npm run lint
 ```
 
-## Sambung Supabase
+## Deployment di Coolify (Self-Hosted)
 
-1. Cipta projek di [supabase.com](https://supabase.com).
-2. Buka SQL Editor dan jalankan `supabase/schema.sql`. Projek yang sudah ada jadual jalankan `supabase/access.sql` sekali.
-3. Dalam Authentication → Providers → Email, matikan **Confirm email** supaya pendaftaran terus aktif.
-4. Salin `.env.example` ke `.env.local`.
-5. Isi `NEXT_PUBLIC_SUPABASE_URL` (bermula dengan `https://`, tanpa awalan `db.`) dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` (kunci publishable).
-6. Buka laman, tekan **Daftar super admin**, dan cipta emel serta kata laluan. Butang **Jana** membuat kata laluan. Akaun ini hanya boleh dicipta sekali.
-7. Pesakit tekan **Daftar permohonan pesakit** dan memilih kata laluan sendiri. Super admin meluluskan di halaman **Permohonan**. Selepas itu pesakit log masuk dan mengisi sesi serta rekod darah sendiri.
-8. Jalankan `supabase/portal.sql` sekali. Ia menambah medan sesi dan menutup bacaan rekod kesihatan oleh super admin. Rekod sedia ada tidak dipadam.
-9. Jalankan `supabase/darah.sql` sekali untuk laporan makmal. Jika jadual itu sudah wujud, jalankan fail yang sama sekali lagi: ia menambah lajur `diagnostic` tanpa memadam rekod. Ia juga menambah jadual dokumen, keputusan, audit, dan analisis, serta bucket peribadi `lab-reports`.
-10. Untuk bacaan Gemini, tetapkan `GEMINI_API_KEY` pada pelayan sahaja (`.env.local` atau pembolehubah Netlify). Jangan guna awalan `NEXT_PUBLIC_`. Model lalai ialah `gemini-3.8-flash`, yang menyokong PDF, imej, dan JSON berstruktur. PDF berteks dan imbasan masih boleh dibaca dengan PDF.js serta Tesseract (`eng`) jika Gemini belum dikunci atau gagal. Butiran teknikal dibuka dengan `?diagnostik=1`.
+1. Cipta sumber **PostgreSQL 16** peribadi (tanpa dedah port `5432` ke awam) dalam projek Coolify.
+2. Cipta sumber **Application** daripada repositori ini dengan build pack **Dockerfile** (`/Dockerfile`), port **`3000`**, dan health check **`/api/health`**.
+3. Tambah **Persistent Volume** yang dipautkan ke `/data/lab-reports`.
+4. Tetapkan pemboleh ubah persekitaran (`DATABASE_URL` menggunakan URL dalaman Docker, `SESSION_SECRET`, `LAB_STORAGE_DIR=/data/lab-reports`, `OPENROUTER_API_KEY`, dan lain-lain).
+5. Semasa kontena dimulakan, arahan lalai akan menjalankan:
+   ```sh
+   node db/migrate.mjs && node server.js
+   ```
+   Migrasi dijalankan dalam transaksi dengan cubaan semula sambungan sehingga PostgreSQL sedia.
 
-Pesakit yang diluluskan hanya membaca dan menulis rekod sendiri. Super admin melihat semua rekod dan permohonan. Kunci publishable tanpa sesi tidak boleh membaca rekod klinikal.
-
-## Hos di Netlify
-
-1. Tolak repositori ini ke hos Git yang Netlify boleh baca.
-2. Cipta laman baharu daripada repositori. Arahan binaan dan pemalam dibaca dari `netlify.toml`.
-3. Tambah `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, dan `GEMINI_API_KEY` (tanpa awalan `NEXT_PUBLIC_`).
-4. Terbitkan laman.
-
-Next.js pada Netlify memerlukan Node 22, sudah ditetapkan dalam `netlify.toml`.
-
-## Logik UF
-
-Apabila pesakit tiba:
-
-- **UF seterusnya** = berat selepas dialisis terakhir − berat semasa tiba. Nilai negatif bermaksud berat naik.
-- **Penambahan cecair (IDWG)** = berat semasa tiba − berat selepas terakhir.
-- **UF untuk capai berat kering** = berat semasa tiba − berat kering.
-
-Dua angka UF tidak semestinya sama.
-
-- Jika sesi lepas tamat pada berat kering, UF sasaran hampir sama dengan cecair yang baru naik.
-- Jika sesi lepas masih di atas berat kering, UF sasaran lebih besar kerana baki cecair lama belum dibuang.
-- Jika sesi lepas sudah di bawah berat kering, UF sasaran lebih kecil. Jangan tarik semua cecair yang naik.
-
-Amaran dalam aplikasi:
-
-- Penambahan cecair melebihi 5% berat kering ditanda tinggi. Antara 4% dan 5% dipantau.
-- Kadar UF sasaran melebihi 13 mL/kg/jam, pada tempoh yang direkodkan, ditanda terlalu laju.
-- Berat selepas dalam 0.3 kg dari berat kering dikira capai sasaran.
-
-UF dikira dalam aplikasi, bukan disimpan sebagai lajur, supaya rumus kekal di satu tempat.
-
-## Rekod darah
-
-Sasaran pada borang manual ialah julat pemantauan dialisis yang lazim, contohnya hemoglobin 10–12 g/dL, kalium 3.5–5.5 mmol/L, dan URR sekurang-kurangnya 65%. Kreatinin dipaparkan sebagai trend kerana nilainya sentiasa tinggi pada pesakit dialisis.
-
-Laporan PDF atau imej disimpan secara peribadi sebelum bacaan selesai. Bacaan yang gagal tidak memadam fail asal, dan butang **Cuba baca semula** mengulang bacaan tanpa muat naik baharu. Nilai yang diekstrak tidak terus menjadi rekod. Pesakit menyemak nilai, unit, dan tarikh sebelum pengesahan. Ketidaksamaan seperti `<5.5` tidak disimpan sebagai nombor. Carta dan analisis hanya menggunakan keputusan yang disahkan serta rekod manual yang sedia ada. Unit yang berbeza tidak digabung. Analisis `peraturan-darah-v1` memetik tarikh dan nilai yang tersimpan. Ia bukan diagnosis dan tidak menetapkan ubat, dos, atau perubahan dialisis. Netlify tidak menjalankan kerja latar yang berterusan, jadi bacaan berlaku dalam pelayar dan statusnya disimpan pada dokumen.
-
-## Penafian
-
-Aplikasi ini tidak menggantikan doktor, jururawat dialisis, atau preskripsi centre. Had cecair, ubat pengikat fosfat, dan berat kering adalah keputusan klinikal individu.
+> Tiada repositori berasingan diperlukan untuk PostgreSQL — Coolify mengurus kontena dan volum pangkalan data, manakala fail migrasi SQL disimpan bersama kod aplikasi dalam repositori ini.

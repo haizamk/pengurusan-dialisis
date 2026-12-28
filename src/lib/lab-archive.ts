@@ -1,6 +1,6 @@
 import { normaliseLabUnit, parseLabText, validateLabFile, type ExtractionStatus, type ParsedObservation } from "@/lib/lab-parse"
 import { PATIENT_STATUS, type ExtractionDiagnostic } from "@/lib/pdf-text"
-import { getSupabase } from "@/lib/supabase"
+import type { DataSource } from "@/lib/types"
 
 export type { ExtractionStatus }
 
@@ -417,108 +417,14 @@ async function getIndexedFile(id: string) {
   return record ? { bytes: new Uint8Array(record.bytes), mime: record.mime } : null
 }
 
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = ""
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
+async function readJsonError(response: Response, fallback: string) {
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === "string" && body.error.trim()) return body.error
+  } catch {
+    // Ignore non-JSON body.
   }
-  return btoa(binary)
-}
-
-function base64ToBytes(value: string) {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
-}
-
-function documentRow(document: LabDocument, contentBase64?: string | null, includeDiagnostic = true) {
-  return {
-    id: document.id,
-    patient_id: document.patientId,
-    report_date: document.reportDate,
-    uploaded_at: document.uploadedAt,
-    file_name: document.fileName,
-    mime: document.mime,
-    byte_size: document.byteSize,
-    sha256: document.sha256,
-    storage_path: document.storagePath,
-    ...(contentBase64 !== undefined ? { content_base64: contentBase64 } : {}),
-    processing_status: document.processingStatus,
-    extraction_status: document.extractionStatus,
-    review_status: document.reviewStatus,
-    note: document.note,
-    ...(includeDiagnostic ? { diagnostic: document.diagnostic } : {}),
-  }
-}
-
-function observationRow(row: LabObservation) {
-  return {
-    id: row.id,
-    patient_id: row.patientId,
-    document_id: row.documentId,
-    taken_on: row.takenOn || null,
-    original_name: row.originalName,
-    standard_key: row.standardKey,
-    value_numeric: row.value,
-    unit: row.unit,
-    ref_text: row.refText,
-    abnormal_flag: row.abnormalFlag,
-    specimen: row.specimen,
-    uncertain: row.uncertain,
-    snippet: row.snippet,
-    status: row.status,
-    source: row.source,
-    created_at: row.createdAt,
-    updated_at: row.updatedAt,
-  }
-}
-
-async function removeStaleObservations(patientId: string, keepIds: string[]) {
-  const supabase = getSupabase()
-  if (!supabase) return null
-  const existing = await supabase.from("lab_observations").select("id").eq("patient_id", patientId)
-  if (existing.error) return null
-  const keep = new Set(keepIds)
-  const stale = (existing.data ?? []).map((row) => String(row.id)).filter((id) => !keep.has(id))
-  if (stale.length === 0) return null
-  const removed = await supabase.from("lab_observations").delete().eq("patient_id", patientId).in("id", stale)
-  return removed.error ? "Keputusan lama tidak dapat dibuang dari awan. Salinan pelayar sudah dikemas kini." : null
-}
-
-function missingTable(error: { message?: string; code?: string } | null) {
-  const message = error?.message?.toLowerCase() ?? ""
-  return error?.code === "42P01" || error?.code === "PGRST205" || message.includes("does not exist") || message.includes("schema cache") || message.includes("could not find")
-}
-
-const SQL_NOTE = "Jadual laporan belum dipasang pada Supabase. Fail kekal pada pelayar ini. Jalankan supabase/darah.sql sekali. Rekod lama tidak dipadam."
-
-export async function loadLabArchive(patientId: string) {
-  const store = browserArchiveStore()
-  const local = store.read()
-  const supabase = getSupabase()
-  if (!supabase) {
-    return { data: filterArchive(local, patientId), cloudNote: "Supabase tidak dikonfigurkan. Laporan disimpan pada pelayar ini sahaja." }
-  }
-  const documentColumns = "id, patient_id, report_date, uploaded_at, file_name, mime, byte_size, sha256, storage_path, processing_status, extraction_status, review_status, note"
-  type DocumentQuery = { data: Record<string, unknown>[] | null; error: { message: string; code?: string } | null }
-  let documents = await supabase.from("health_documents").select(`${documentColumns}, diagnostic`).eq("patient_id", patientId) as DocumentQuery
-  if (documents.error && documents.error.message.toLowerCase().includes("diagnostic")) {
-    documents = await supabase.from("health_documents").select(documentColumns).eq("patient_id", patientId) as DocumentQuery
-  }
-  if (documents.error) {
-    return { data: filterArchive(local, patientId), cloudNote: missingTable(documents.error) ? SQL_NOTE : "Laporan awan tidak dapat dibaca. Salinan pelayar masih digunakan." }
-  }
-  const observations = await supabase.from("lab_observations").select("*").eq("patient_id", patientId)
-  const analyses = await supabase.from("lab_analyses").select("*").eq("patient_id", patientId)
-  const audits = await supabase.from("lab_observation_audits").select("*").eq("patient_id", patientId)
-  if (observations.error || analyses.error || audits.error) {
-    return { data: filterArchive(local, patientId), cloudNote: "Sebahagian jadual laporan belum sedia. Salinan pelayar masih digunakan." }
-  }
-  const remote = remoteArchive(documents.data ?? [], observations.data ?? [], analyses.data ?? [], audits.data ?? [])
-  const merged = mergeRemote(local, patientId, remote)
-  store.write(merged)
-  return { data: filterArchive(merged, patientId), cloudNote: null }
+  return fallback
 }
 
 function filterArchive(data: ArchiveData, patientId: string): ArchiveData {
@@ -530,241 +436,143 @@ function filterArchive(data: ArchiveData, patientId: string): ArchiveData {
   }
 }
 
-function mergeRemote(local: ArchiveData, patientId: string, remote: ArchiveData) {
-  const keep = <T extends { id: string; patientId: string }>(localRows: T[], remoteRows: T[], pick?: (localRow: T, remoteRow: T) => T) => {
-    const localById = new Map(localRows.filter((row) => row.patientId === patientId).map((row) => [row.id, row]))
-    const seen = new Set<string>()
-    const merged = remoteRows.map((remoteRow) => {
-      seen.add(remoteRow.id)
-      const localRow = localById.get(remoteRow.id)
-      return localRow && pick ? pick(localRow, remoteRow) : remoteRow
+export async function loadLabArchive(patientId: string, source: DataSource = "local") {
+  if (source === "server") {
+    const response = await fetch("/api/lab-archive", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
     })
-    return [...merged, ...localRows.filter((row) => row.patientId === patientId && !seen.has(row.id))]
+    if (!response.ok) {
+      return {
+        data: emptyArchive(),
+        cloudNote: await readJsonError(response, "Arkib laporan di pelayan tidak dapat dibaca."),
+      }
+    }
+    const body = (await response.json()) as { data: ArchiveData }
+    return { data: body.data ?? emptyArchive(), cloudNote: null }
   }
-  const observations = keep(local.observations, remote.observations, (localRow, remoteRow) =>
-    localRow.updatedAt >= remoteRow.updatedAt ? localRow : remoteRow,
-  )
-  const documents = keep(local.documents, remote.documents, (localRow, remoteRow) => ({
-    ...localRow,
-    ...remoteRow,
-    storagePath: remoteRow.storagePath ?? localRow.storagePath,
-    diagnostic: remoteRow.diagnostic ?? localRow.diagnostic ?? null,
-  })).map((document) => {
-    const rows = observations.filter((item) => item.documentId === document.id)
-    if (rows.length === 0) return document
-    return { ...document, reviewStatus: rows.every((item) => item.status === "disahkan") ? "disahkan" as const : "perlu_semakan" as const }
-  })
-  const knownAudits = new Set(local.audits.map((item) => item.id))
-  return replacePatientRecords(local, patientId, {
-    documents,
-    observations,
-    analyses: keep(local.analyses, remote.analyses),
-    audits: [
-      ...local.audits.filter((item) => item.patientId === patientId),
-      ...remote.audits.filter((item) => !knownAudits.has(item.id)),
-    ],
-  })
-}
-
-function diagnosticFrom(value: unknown): ExtractionDiagnostic | null {
-  if (!value || typeof value !== "object") return null
-  const row = value as Partial<ExtractionDiagnostic>
-  const stage = row.stage
-  const method = row.method
-  const stages = new Set(["validasi", "teks", "ocr", "parse", "selesai", "gagal"])
-  const methods = new Set(["gemini", "pdf-teks", "ocr", "pdf-teks+ocr", "tiada"])
-  if (typeof row.attemptId !== "string" || !stage || !stages.has(stage) || !method || !methods.has(method)) return null
+  const store = browserArchiveStore()
+  const local = store.read()
   return {
-    documentId: typeof row.documentId === "string" ? row.documentId : null,
-    attemptId: row.attemptId,
-    stage,
-    method,
-    pageCount: typeof row.pageCount === "number" ? row.pageCount : null,
-    pagesRead: typeof row.pagesRead === "number" ? row.pagesRead : 0,
-    pagesFailed: typeof row.pagesFailed === "number" ? row.pagesFailed : 0,
-    selectableText: Boolean(row.selectableText),
-    textLength: typeof row.textLength === "number" ? row.textLength : 0,
-    candidates: typeof row.candidates === "number" ? row.candidates : 0,
-    needsReview: typeof row.needsReview === "number" ? row.needsReview : 0,
-    durationMs: typeof row.durationMs === "number" ? row.durationMs : 0,
-    errorCode: typeof row.errorCode === "string" ? row.errorCode.slice(0, 80) : null,
-    errorMessage: typeof row.errorMessage === "string" ? row.errorMessage.slice(0, 180) : null,
-    provider: typeof row.provider === "string" ? row.provider.slice(0, 80) : null,
+    data: filterArchive(local, patientId),
+    cloudNote: "Mod tempatan: laporan disimpan pada pelayar ini sahaja.",
   }
 }
 
-function remoteArchive(documents: Record<string, unknown>[], observations: Record<string, unknown>[], analyses: Record<string, unknown>[], audits: Record<string, unknown>[]): ArchiveData {
-  return {
-    documents: documents.map((row) => ({
-      id: String(row.id),
-      patientId: String(row.patient_id),
-      reportDate: row.report_date ? String(row.report_date) : null,
-      uploadedAt: String(row.uploaded_at),
-      fileName: String(row.file_name),
-      mime: String(row.mime),
-      byteSize: Number(row.byte_size),
-      sha256: String(row.sha256),
-      storagePath: row.storage_path ? String(row.storage_path) : null,
-      processingStatus: row.processing_status === "membaca" || row.processing_status === "gagal" ? row.processing_status : "selesai",
-      extractionStatus: (row.extraction_status as ExtractionStatus) ?? "gagal",
-      reviewStatus: row.review_status === "disahkan" ? "disahkan" : "perlu_semakan",
-      note: String(row.note ?? ""),
-      diagnostic: diagnosticFrom(row.diagnostic),
-    })),
-    observations: observations.map((row) => ({
-      id: String(row.id),
-      patientId: String(row.patient_id),
-      documentId: row.document_id ? String(row.document_id) : null,
-      takenOn: row.taken_on ? String(row.taken_on) : "",
-      originalName: String(row.original_name),
-      standardKey: row.standard_key ? String(row.standard_key) : null,
-      value: row.value_numeric == null ? null : Number(row.value_numeric),
-      unit: row.unit ? String(row.unit) : null,
-      refText: row.ref_text ? String(row.ref_text) : null,
-      abnormalFlag: row.abnormal_flag ? String(row.abnormal_flag) : null,
-      specimen: row.specimen ? String(row.specimen) : null,
-      uncertain: Boolean(row.uncertain),
-      snippet: String(row.snippet ?? ""),
-      status: row.status === "disahkan" ? "disahkan" : "perlu_semakan",
-      source: row.source === "pesakit" ? "pesakit" : "ekstrak",
-      createdAt: String(row.created_at),
-      updatedAt: String(row.updated_at),
-    })),
-    analyses: analyses.map((row) => ({
-      id: String(row.id),
-      patientId: String(row.patient_id),
-      documentId: row.document_id ? String(row.document_id) : null,
-      createdAt: String(row.created_at),
-      version: String(row.version),
-      summary: String(row.summary),
-      safety: Array.isArray(row.safety) ? row.safety.map(String) : [],
-      parameterKeys: Array.isArray(row.parameter_keys) ? row.parameter_keys.map(String) : [],
-      body: row.body,
-    })),
-    audits: audits.map((row) => ({
-      id: String(row.id),
-      observationId: String(row.observation_id),
-      patientId: String(row.patient_id),
-      previousValue: String(row.previous_value ?? ""),
-      previousUnit: row.previous_unit ? String(row.previous_unit) : null,
-      nextValue: String(row.next_value ?? ""),
-      nextUnit: row.next_unit ? String(row.next_unit) : null,
-      changedAt: String(row.changed_at),
-    })),
+export async function saveLabImport(
+  input: {
+    patientId: string
+    fileName: string
+    mime: string
+    bytes: Uint8Array
+    text: string
+    note: string
+    extractionStatus: ExtractionStatus
+    processingStatus?: ProcessingStatus
+    diagnostic?: ExtractionDiagnostic | null
+    allowDuplicate: boolean
+  },
+  source: DataSource = "local",
+) {
+  if (source === "server") {
+    const problem = validateLabFile({ name: input.fileName, type: input.mime, size: input.bytes.length }, input.bytes)
+    if (problem) {
+      return { error: problem as string, duplicate: null, document: null, observations: [] as LabObservation[], cloudNote: null as string | null }
+    }
+    const form = new FormData()
+    form.append("file", new Blob([new Uint8Array(input.bytes)], { type: input.mime }), input.fileName)
+    form.append("allowDuplicate", String(input.allowDuplicate))
+    form.append("note", input.note)
+    const response = await fetch("/api/lab-archive/documents", {
+      method: "POST",
+      credentials: "same-origin",
+      body: form,
+    })
+    if (!response.ok) {
+      return {
+        error: await readJsonError(response, "Gagal menyimpan fail laporan ke pelayan."),
+        duplicate: null,
+        document: null,
+        observations: [] as LabObservation[],
+        cloudNote: null as string | null,
+      }
+    }
+    const body = (await response.json()) as { duplicate?: LabDocument; document?: LabDocument }
+    if (body.duplicate) {
+      return { error: null, duplicate: body.duplicate, document: null, observations: [] as LabObservation[], cloudNote: null as string | null }
+    }
+    return {
+      error: null,
+      duplicate: null,
+      document: body.document ?? null,
+      observations: [] as LabObservation[],
+      cloudNote: null as string | null,
+    }
   }
-}
 
-export async function saveLabImport(input: {
-  patientId: string
-  fileName: string
-  mime: string
-  bytes: Uint8Array
-  text: string
-  note: string
-  extractionStatus: ExtractionStatus
-  processingStatus?: ProcessingStatus
-  diagnostic?: ExtractionDiagnostic | null
-  allowDuplicate: boolean
-}) {
   const uploadedAt = new Date().toISOString()
   const result = await importLabDocument(browserArchiveStore(), { ...input, uploadedAt })
-  if (!result.document) return { ...result, cloudNote: null as string | null }
-  const cloudNote = await pushNewDocument(result.document, result.observations, input.bytes)
-  return { ...result, cloudNote }
+  return { ...result, cloudNote: null as string | null }
 }
 
-async function pushNewDocument(document: LabDocument, observations: LabObservation[], bytes: Uint8Array) {
-  const supabase = getSupabase()
-  if (!supabase) return "Supabase tidak dikonfigurkan. Fail disimpan pada pelayar ini."
-  const safeName = document.fileName.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80)
-  const storagePath = `${document.patientId}/${document.id}/${safeName}`
-  const upload = await supabase.storage.from("lab-reports").upload(storagePath, new Blob([new Uint8Array(bytes)], { type: document.mime }), {
-    contentType: document.mime,
-    upsert: false,
-  })
-  const stored = upload.error ? null : storagePath
-  if (!stored && bytes.length > 4 * 1024 * 1024) {
-    const reason = upload.error?.message ? upload.error.message.slice(0, 160) : "storan awan tidak tersedia"
-    return `Fail melebihi 4 MB tidak boleh disimpan sebagai teks dalam pangkalan data. Salinan kekal hanya di pelayar buat masa ini kerana storan awan gagal (${reason}). Semak bucket lab-reports dan had 20 MB.`
-  }
-  if (stored) {
-    document.storagePath = stored
-    const local = browserArchiveStore().read()
-    browserArchiveStore().write({
-      ...local,
-      documents: local.documents.map((item) => (item.id === document.id ? { ...item, storagePath: stored } : item)),
+export async function savePatientArchive(patientId: string, slice: ArchiveData, source: DataSource = "local") {
+  if (source === "server") {
+    const response = await fetch("/api/lab-archive/sync", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(slice),
     })
+    if (!response.ok) {
+      return readJsonError(response, "Perubahan arkib gagal disimpan ke pelayan.")
+    }
+    return null
   }
-  const content = stored ? null : bytesToBase64(bytes)
-  let inserted = await supabase.from("health_documents").upsert(documentRow(document, content))
-  if (inserted.error && inserted.error.message.toLowerCase().includes("diagnostic")) {
-    inserted = await supabase.from("health_documents").upsert(documentRow(document, content, false))
-  }
-  if (inserted.error) return missingTable(inserted.error) ? SQL_NOTE : "Fail tempatan disimpan, tetapi salinan awan gagal."
-  if (observations.length > 0) {
-    const rows = await supabase.from("lab_observations").upsert(observations.map(observationRow))
-    if (rows.error) return "Laporan disimpan, tetapi keputusan ekstrak belum masuk ke awan. Ia kekal untuk semakan pada pelayar ini."
-  }
-  return null
-}
-
-export async function savePatientArchive(patientId: string, slice: ArchiveData) {
   const store = browserArchiveStore()
   store.write(replacePatientRecords(store.read(), patientId, slice))
-  const supabase = getSupabase()
-  if (!supabase) return "Perubahan disimpan pada pelayar ini. Supabase tidak dikonfigurkan."
-  let documents = await supabase.from("health_documents").upsert(slice.documents.map((item) => documentRow(item)))
-  if (documents.error && documents.error.message.toLowerCase().includes("diagnostic")) {
-    documents = await supabase.from("health_documents").upsert(slice.documents.map((item) => documentRow(item, undefined, false)))
-  }
-  if (documents.error) return missingTable(documents.error) ? SQL_NOTE : "Perubahan tempatan disimpan. Salinan awan gagal."
-  if (slice.observations.length > 0) {
-    const observations = await supabase.from("lab_observations").upsert(slice.observations.map(observationRow))
-    if (observations.error) return "Keputusan belum dapat disimpan ke awan."
-  }
-  const staleNote = await removeStaleObservations(patientId, slice.observations.map((item) => item.id))
-  if (staleNote) return staleNote
-  if (slice.analyses.length > 0) {
-    const analyses = await supabase.from("lab_analyses").upsert(slice.analyses.map((item) => ({
-      id: item.id,
-      patient_id: item.patientId,
-      document_id: item.documentId,
-      created_at: item.createdAt,
-      version: item.version,
-      summary: item.summary,
-      safety: item.safety,
-      parameter_keys: item.parameterKeys,
-      body: item.body,
-    })), { onConflict: "id", ignoreDuplicates: true })
-    if (analyses.error) return "Analisis tempatan disimpan. Salinan awan gagal."
-  }
-  if (slice.audits.length > 0) {
-    await supabase.from("lab_observation_audits").upsert(slice.audits.map((item) => ({
-      id: item.id,
-      observation_id: item.observationId,
-      patient_id: item.patientId,
-      previous_value: item.previousValue,
-      previous_unit: item.previousUnit,
-      next_value: item.nextValue,
-      next_unit: item.nextUnit,
-      changed_at: item.changedAt,
-    })), { onConflict: "id", ignoreDuplicates: true })
-  }
-  return null
+  return "Perubahan disimpan pada pelayar ini (mod tempatan)."
 }
 
-export async function openLabDocument(document: LabDocument) {
+export async function deleteLabDocument(patientId: string, documentId: string, source: DataSource = "local") {
+  if (source === "server") {
+    const response = await fetch(`/api/lab-archive/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    })
+    if (!response.ok) {
+      throw new Error(await readJsonError(response, "Gagal memadam dokumen laporan."))
+    }
+    return
+  }
+  const store = browserArchiveStore()
+  const current = store.read()
+  store.write({
+    ...current,
+    documents: current.documents.filter((item) => !(item.id === documentId && item.patientId === patientId)),
+    observations: current.observations
+      .filter((item) => !(item.documentId === documentId && item.patientId === patientId && item.status !== "disahkan"))
+      .map((item) => (item.documentId === documentId && item.patientId === patientId ? { ...item, documentId: null } : item)),
+  })
+}
+
+export function serverLabDocumentUrl(documentId: string) {
+  return `/api/lab-archive/documents/${encodeURIComponent(documentId)}/file`
+}
+
+export async function openLabDocument(document: LabDocument, source: DataSource = "local") {
+  if (source === "server") {
+    const response = await fetch(serverLabDocumentUrl(document.id), {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+    if (!response.ok) return null
+    return response.blob()
+  }
   const local = await browserArchiveStore().getFile(document.id)
   if (local) return new Blob([new Uint8Array(local.bytes)], { type: local.mime })
-  const supabase = getSupabase()
-  if (!supabase) return null
-  if (document.storagePath) {
-    const downloaded = await supabase.storage.from("lab-reports").download(document.storagePath)
-    if (!downloaded.error && downloaded.data) return downloaded.data
-  }
-  const row = await supabase.from("health_documents").select("content_base64, mime").eq("id", document.id).eq("patient_id", document.patientId).maybeSingle()
-  if (row.error || !row.data?.content_base64) return null
-  return new Blob([base64ToBytes(String(row.data.content_base64))], { type: String(row.data.mime || document.mime) })
+  return null
 }
 
 export const BLOOD_RECORD_FIELDS = [

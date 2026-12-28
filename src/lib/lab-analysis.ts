@@ -98,15 +98,21 @@ export function safetyMessages(results: ConfirmedResult[]) {
       .sort((a, b) => a.takenOn.localeCompare(b.takenOn))
       .at(-1)
   const potassium = latest("potassium", "mmol/l")
-  if (potassium && (potassium.value >= 6.5 || potassium.value <= 2.5)) {
+  if (potassium && (potassium.value >= 6.0 || potassium.value <= 3.0)) {
     messages.push(
       `Kalium ${potassium.value} mmol/L pada ${potassium.takenOn} melepasi amaran keselamatan aplikasi. Hubungi pasukan dialisis dengan segera atau dapatkan penilaian perubatan segera. Jangan tunggu laporan analisis penuh.`,
     )
   }
-  const hemoglobin = latest("hemoglobin", "g/dl")
-  if (hemoglobin && hemoglobin.value < 7) {
+  const hbGdl = latest("hemoglobin", "g/dl")
+  if (hbGdl && hbGdl.value < 8.0) {
     messages.push(
-      `Hemoglobin ${hemoglobin.value} g/dL pada ${hemoglobin.takenOn} rendah menurut amaran keselamatan aplikasi. Hubungi pasukan rawatan dengan segera.`,
+      `Hemoglobin ${hbGdl.value} g/dL pada ${hbGdl.takenOn} rendah menurut amaran keselamatan aplikasi. Hubungi pasukan rawatan dengan segera.`,
+    )
+  }
+  const hbGl = latest("hemoglobin", "g/l")
+  if (hbGl && hbGl.value < 80) {
+    messages.push(
+      `Hemoglobin ${hbGl.value} g/L pada ${hbGl.takenOn} rendah menurut amaran keselamatan aplikasi. Hubungi pasukan rawatan dengan segera.`,
     )
   }
   return messages

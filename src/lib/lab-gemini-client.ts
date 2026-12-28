@@ -1,4 +1,3 @@
-import { getSupabase } from "@/lib/supabase"
 import { MAX_GEMINI_FILE_BYTES, observationsFromGemini, validateGeminiPayload, type GeminiExtract } from "@/lib/lab-gemini"
 
 export type GeminiClientResult =
@@ -12,51 +11,56 @@ export async function requestLabExtract(
   if (typeof window === "undefined" || bytes.length > MAX_GEMINI_FILE_BYTES) return null
   const form = new FormData()
   form.append("file", new Blob([new Uint8Array(bytes)], { type: file.type || "application/octet-stream" }), file.name)
-  const headers: Record<string, string> = {}
-  const supabase = getSupabase()
-  if (supabase) {
-    const session = await supabase.auth.getSession()
-    if (session.data.session?.access_token) headers.Authorization = `Bearer ${session.data.session.access_token}`
-  }
   let response: Response
   try {
-    response = await fetch("/api/lab-extract", { method: "POST", body: form, headers })
+    response = await fetch("/api/lab-extract", {
+      method: "POST",
+      body: form,
+      credentials: "same-origin",
+    })
   } catch (error) {
     return {
       ok: false,
-      errorCode: "gemini-gagal",
-      errorMessage: error instanceof Error ? error.message.slice(0, 180) : "Tidak dapat menghubungi pelayan Gemini.",
+      errorCode: "ekstrak-gagal",
+      errorMessage: error instanceof Error ? error.message.slice(0, 180) : "Tidak dapat menghubungi pelayan AI.",
     }
   }
   let body: Record<string, unknown> = {}
   try {
-    body = await response.json() as Record<string, unknown>
+    body = (await response.json()) as Record<string, unknown>
   } catch {
     body = {}
   }
-  if (response.status === 503 && body.errorCode === "gemini-tidak-tersedia") {
-    return { ok: false, errorCode: "gemini-tidak-tersedia", errorMessage: String(body.errorMessage ?? "Gemini belum dikonfigurasi.") }
+  if (
+    response.status === 503 &&
+    (body.errorCode === "openrouter-tidak-tersedia" || body.errorCode === "gemini-tidak-tersedia")
+  ) {
+    return {
+      ok: false,
+      errorCode: String(body.errorCode),
+      errorMessage: String(body.errorMessage ?? "OpenRouter belum dikonfigurasi."),
+    }
   }
   if (!response.ok) {
     return {
       ok: false,
-      errorCode: typeof body.errorCode === "string" ? body.errorCode : "gemini-gagal",
-      errorMessage: typeof body.errorMessage === "string" ? body.errorMessage : "Bacaan Gemini gagal.",
+      errorCode: typeof body.errorCode === "string" ? body.errorCode : "ekstrak-gagal",
+      errorMessage: typeof body.errorMessage === "string" ? body.errorMessage : "Bacaan AI gagal.",
     }
   }
   const validated = validateGeminiPayload(body.payload)
   if (!validated.payload) {
-    return { ok: false, errorCode: "gemini-skema", errorMessage: validated.error ?? "Skema Gemini ditolak." }
+    return { ok: false, errorCode: "ekstrak-skema", errorMessage: validated.error ?? "Skema AI ditolak." }
   }
   const mapped = observationsFromGemini(validated.payload)
   if (mapped.report.observations.length === 0) {
-    return { ok: false, errorCode: "gemini-kosong", errorMessage: "Gemini tidak menemui keputusan yang boleh disahkan." }
+    return { ok: false, errorCode: "ekstrak-kosong", errorMessage: "AI tidak menemui keputusan yang boleh disahkan." }
   }
   return {
     ok: true,
     extract: {
       ...mapped.report,
-      model: typeof body.model === "string" ? body.model : "gemini-3.8-flash",
+      model: typeof body.model === "string" ? body.model : "openrouter",
       rejected: mapped.rejected,
     },
   }

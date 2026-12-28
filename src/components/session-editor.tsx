@@ -78,11 +78,13 @@ function optionalNumber(value: string) {
 export function SessionEditor({
   presetPatientId,
   presetSessionId,
+  onDone,
 }: {
   presetPatientId?: string
   presetSessionId?: string
+  onDone?: () => void
 }) {
-  const { patients, centres, sessions, saveSession, savePatient } = useStore()
+  const { patients, centres, sessions, saveSession, savePatient, profile } = useStore()
   const [draft, setDraft] = useState<Draft>(() => {
     const session = presetSessionId
       ? sessions.find((item) => item.id === presetSessionId)
@@ -111,7 +113,14 @@ export function SessionEditor({
         updateDryWeight: false,
       }
     }
-    const patient = patients.find((item) => item.id === presetPatientId)
+    const defaultPatientId =
+      presetPatientId ??
+      (profile?.role === "pesakit" && profile.patientId
+        ? profile.patientId
+        : patients.length === 1
+          ? patients[0].id
+          : "")
+    const patient = patients.find((item) => item.id === defaultPatientId)
     return {
       ...blank(),
       patientId: patient?.id ?? "",
@@ -198,14 +207,34 @@ export function SessionEditor({
       toast.error("Tempoh sesi perlu antara 60 dan 480 minit.")
       return
     }
-    const pressure = [
-      optionalNumber(draft.systolicPre),
-      optionalNumber(draft.diastolicPre),
-      optionalNumber(draft.systolicPost),
-      optionalNumber(draft.diastolicPost),
-    ]
-    if (pressure.some((value) => value != null && !Number.isFinite(value))) {
-      toast.error("Tekanan darah tidak sah.")
+    const systolicPre = optionalNumber(draft.systolicPre)
+    const diastolicPre = optionalNumber(draft.diastolicPre)
+    const systolicPost = optionalNumber(draft.systolicPost)
+    const diastolicPost = optionalNumber(draft.diastolicPost)
+    const prescribed = optionalNumber(draft.prescribed)
+    const machineUf = optionalNumber(draft.machineUf)
+    const ufTarget = optionalNumber(draft.ufTarget)
+    const inRange = (value: number | null, min: number, max: number) =>
+      value == null || (Number.isFinite(value) && value >= min && value <= max)
+    if (
+      !inRange(systolicPre, 40, 300) ||
+      !inRange(diastolicPre, 20, 200) ||
+      !inRange(systolicPost, 40, 300) ||
+      !inRange(diastolicPost, 20, 200)
+    ) {
+      toast.error("Tekanan darah berada di luar julat yang sah.")
+      return
+    }
+    if (!inRange(prescribed, 60, 480)) {
+      toast.error("Tempoh ditetapkan perlu antara 60 dan 480 minit.")
+      return
+    }
+    if (!inRange(machineUf, 0, 15000)) {
+      toast.error("UF mesin perlu antara 0 dan 15000 mL.")
+      return
+    }
+    if (!inRange(ufTarget, 0, 15)) {
+      toast.error("Sasaran UF perlu antara 0 dan 15 L.")
       return
     }
     const duplicate = sessions.some(
@@ -227,16 +256,16 @@ export function SessionEditor({
       postWeightKg: post,
       dryWeightKg: dry,
       durationMin: duration,
-      systolicPre: optionalNumber(draft.systolicPre),
-      diastolicPre: optionalNumber(draft.diastolicPre),
-      systolicPost: optionalNumber(draft.systolicPost),
-      diastolicPost: optionalNumber(draft.diastolicPost),
+      systolicPre,
+      diastolicPre,
+      systolicPost,
+      diastolicPost,
       notes: draft.notes.trim(),
       createdAt: draft.createdAt ?? new Date().toISOString(),
       sessionTime: draft.sessionTime || null,
-      prescribedDurationMin: optionalNumber(draft.prescribed),
-      machineUfMl: optionalNumber(draft.machineUf),
-      ufTargetL: optionalNumber(draft.ufTarget),
+      prescribedDurationMin: prescribed,
+      machineUfMl: machineUf,
+      ufTargetL: ufTarget,
       symptoms: draft.symptoms.trim(),
       updatedAt: new Date().toISOString(),
     }
@@ -246,7 +275,9 @@ export function SessionEditor({
         await savePatient({ ...patient, dryWeightKg: dry }, "update")
       }
       toast.success(draft.id ? "Sesi dikemas kini." : "Sesi dialisis disimpan.")
-      if (!draft.id) {
+      if (draft.id) {
+        onDone?.()
+      } else {
         setDraft({
           ...blank(),
           patientId: patient.id,
@@ -342,9 +373,16 @@ export function SessionEditor({
           />
           Kemas kini berat kering pada profil pesakit jika angka ini berbeza
         </label>
-        <Button type="submit" className="h-11">
-          {draft.id ? "Simpan perubahan" : "Simpan sesi"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" className="h-11 flex-1">
+            {draft.id ? "Simpan perubahan" : "Simpan sesi"}
+          </Button>
+          {draft.id && onDone ? (
+            <Button type="button" variant="outline" className="h-11" onClick={onDone}>
+              Batal ubah
+            </Button>
+          ) : null}
+        </div>
       </form>
       <div className="grid gap-4">
         <UfPanel analysis={analysis} />

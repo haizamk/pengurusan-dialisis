@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 import { fileURLToPath } from "node:url"
@@ -8,6 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const pdfjs = path.join(root, "node_modules", "pdfjs-dist")
 const core = path.join(root, "node_modules", "tesseract.js-core")
 const worker = path.join(root, "node_modules", "tesseract.js", "dist", "worker.min.js")
+const tessCacheDir = path.join(os.tmpdir(), "ppd-tesseract")
 
 await mkdir(path.join(root, "public", "pdfjs"), { recursive: true })
 await cp(path.join(pdfjs, "cmaps"), path.join(root, "public", "pdfjs", "cmaps"), { recursive: true })
@@ -30,13 +32,13 @@ await cp(worker, path.join(root, "public", "tesseract", "worker.min.js"))
 const langDir = path.join(root, "public", "tesseract", "lang")
 const gzipPath = path.join(langDir, "eng.traineddata.gz")
 await mkdir(langDir, { recursive: true })
-await mkdir("/tmp/ppd-tesseract", { recursive: true })
-const rawCandidates = ["/tmp/ppd-tesseract/eng.traineddata", path.join(root, "eng.traineddata")]
+await mkdir(tessCacheDir, { recursive: true })
+const rawCandidates = [path.join(tessCacheDir, "eng.traineddata"), path.join(root, "eng.traineddata")]
 const rawPath = rawCandidates.find((item) => existsSync(item))
 if (rawPath) {
   const raw = await readFile(rawPath)
   await writeFile(gzipPath, gzipSync(raw))
-  await writeFile("/tmp/ppd-tesseract/eng.traineddata", raw)
+  await writeFile(path.join(tessCacheDir, "eng.traineddata"), raw)
 } else if (!existsSync(gzipPath)) {
   const url = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz"
   const response = await fetch(url)
@@ -44,5 +46,5 @@ if (rawPath) {
   await writeFile(gzipPath, Buffer.from(await response.arrayBuffer()))
 }
 const raw = gunzipSync(await readFile(gzipPath))
-await writeFile("/tmp/ppd-tesseract/eng.traineddata", raw)
+await writeFile(path.join(tessCacheDir, "eng.traineddata"), raw)
 await rm(path.join(root, "eng.traineddata"), { force: true })

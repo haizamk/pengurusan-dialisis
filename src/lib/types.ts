@@ -1,6 +1,6 @@
 export type Sex = "lelaki" | "perempuan"
 export type AccessType = "fistula" | "graft" | "kateter"
-export type DataSource = "local" | "supabase"
+export type DataSource = "local" | "server"
 export type AccountRole = "super_admin" | "pesakit"
 export type AccountStatus = "menunggu" | "lulus" | "tolak"
 
@@ -20,6 +20,7 @@ export type AccountProfile = {
   accessSite: string
   schedule: string
   diagnosis: string
+  profileComplete?: boolean
 }
 
 export type PatientSignup = {

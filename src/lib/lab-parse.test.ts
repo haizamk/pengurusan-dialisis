@@ -132,3 +132,14 @@ test("menerima PDF sehingga 20 MB dan menolak fail melebihi had", () => {
   assert.equal(validateLabFile({ name: "laporan.pdf", type: "application/pdf", size: bytes.length }, bytes), null)
   assert.match(validateLabFile({ name: "laporan.pdf", type: "application/pdf", size: bytes.length + 1 }, bytes) ?? "", /20 MB/)
 })
+
+test("koma ribu Malaysia, koma perpuluhan, tarikh tidak sah, dan nama bulan diproses dengan tepat", () => {
+  const parsed = parseLabText("Tarikh: 12 Mar 2026\nCreatinine 1,050 µmol/L\nFerritin 1,200 ng/ml\nHemoglobin 10,4 g/dL")
+  assert.equal(parsed.reportDate, "2026-03-12")
+  assert.equal(parsed.observations.find((item) => item.standardKey === "creatinine")?.value, 1050)
+  assert.equal(parsed.observations.find((item) => item.standardKey === "ferritin")?.value, 1200)
+  assert.equal(parsed.observations.find((item) => item.standardKey === "hemoglobin")?.value, 10.4)
+
+  const invalidDate = parseLabText("Tarikh: 15/25/2026\nHemoglobin 10.4 g/dL")
+  assert.equal(invalidDate.reportDate, null)
+})

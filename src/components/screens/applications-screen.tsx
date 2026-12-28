@@ -6,7 +6,6 @@ import { Check, Clock3, Search, ShieldCheck, UserRound, Users, X } from "lucide-
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ACCESS_LABEL, formatKg } from "@/lib/format"
 import { useStore } from "@/lib/store"
 
 const STATUS_LABEL = {
@@ -139,8 +138,9 @@ export function ApplicationsScreen() {
                       {centre ? `${centre.name}, ${centre.city}` : "Centre belum dipilih"}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {account.dryWeightKg ? <span className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs text-secondary-foreground">Berat kering {formatKg(account.dryWeightKg)}</span> : null}
-                      {account.accessType ? <span className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs text-secondary-foreground">{ACCESS_LABEL[account.accessType]}</span> : null}
+                      <span className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs text-secondary-foreground">
+                        {account.profileComplete === false ? "Profil pendaftaran belum lengkap" : "Profil pendaftaran lengkap"}
+                      </span>
                     </div>
                   </div>
                 </div>

@@ -8,18 +8,22 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import { cn } from "@/lib/utils"
+
 export function ChoiceSelect({
   value,
   onChange,
   placeholder,
   options,
   id,
+  className,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
   options: { value: string; label: string }[]
   id?: string
+  className?: string
 }) {
   return (
     <Select
@@ -29,7 +33,7 @@ export function ChoiceSelect({
       }}
       items={options}
     >
-      <SelectTrigger id={id} className="w-full max-w-full !h-11 overflow-hidden">
+      <SelectTrigger id={id} className={cn("w-full max-w-full !h-11 overflow-hidden", className)}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

@@ -11,7 +11,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { summariseLab } from "@/lib/blood"
 import { daysAgoIso, formatDate, formatKg, formatLongDate } from "@/lib/format"
 import { attentionFor, latestLab, sortSessions } from "@/lib/queries"
-import { BAND_LABEL } from "@/lib/uf"
 import { useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
@@ -146,6 +145,12 @@ function AdminOverview({ applications, centresCount }: { applications: { userId:
         </div>
       </section>
       <PageHeader eyebrow="Gambaran keseluruhan" title="Kawalan akses portal" description="Ringkasan status akaun dan permohonan tanpa memaparkan maklumat kesihatan pesakit." />
+      {centresCount === 0 ? (
+        <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm leading-6 text-amber-100 sm:p-5">
+          <p className="font-semibold">Tiada centre dialisis didaftarkan lagi.</p>
+          <p className="mt-1 text-amber-50/85">Tekan butang <strong>Centre baharu</strong> di bahagian atas supaya pesakit boleh memilih centre semasa mendaftar.</p>
+        </div>
+      ) : null}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric icon={BellRing} label="Menunggu kelulusan" value={String(waiting.length)} detail="Perlu semakan super admin" />
         <Metric icon={CheckCircle2} label="Akaun diluluskan" value={String(approved)} detail="Akses portal telah diberikan" />

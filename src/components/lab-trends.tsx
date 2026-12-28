@@ -90,8 +90,8 @@ function MarkerCard({ markerKey, labs }: { markerKey: MarkerKey; labs: BloodReco
           </tr>
         </thead>
         <tbody>
-          {[...points].reverse().map((point) => (
-            <tr key={point.date} className="border-t border-border">
+          {[...points].reverse().map((point, index) => (
+            <tr key={`${point.date}-${index}`} className="border-t border-border">
               <td className="py-2">{formatDate(point.date)}</td>
               <td className="py-2">{point.value} {marker.unit}</td>
             </tr>

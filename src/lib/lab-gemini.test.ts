@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib"
 import { draftFromText } from "./lab-archive"
 import { observationsFromGemini, selectedGeminiModel, validateGeminiPayload } from "./lab-gemini"
 import { extractWithGemini } from "./lab-gemini-server"
-import { extractReport, PATIENT_STATUS } from "./pdf-text"
+import { PATIENT_STATUS } from "./pdf-text"
 
 test("model Gemini hanya dipilih dari senarai rasmi", () => {
   assert.equal(selectedGeminiModel("gemini-3.8-flash"), "gemini-3.8-flash")
@@ -103,35 +103,38 @@ test("draf Gemini kekal perlu semakan dan tidak disahkan", () => {
 })
 
 test("pelayan Gemini menolak fail rosak dan kunci yang tiada", async () => {
-  const missing = await extractWithGemini(new Uint8Array([0x25, 0x50, 0x44, 0x46, 1]), { name: "a.pdf", type: "application/pdf" })
-  assert.equal(missing.ok, false)
-  if (!missing.ok) assert.equal(missing.errorCode, "tiada-enjin")
-  const broken = await extractWithGemini(new Uint8Array([1, 2, 3]), { name: "salah.pdf", type: "application/pdf" })
-  assert.equal(broken.ok, false)
-  if (!broken.ok) assert.equal(broken.errorCode, "fail-tidak-sah")
+  const oldKey = process.env.OPENROUTER_API_KEY
+  delete process.env.OPENROUTER_API_KEY
+  try {
+    const missing = await extractWithGemini(new Uint8Array([0x25, 0x50, 0x44, 0x46, 1]), { name: "a.pdf", type: "application/pdf" })
+    assert.equal(missing.ok, false)
+    if (!missing.ok) assert.equal(missing.errorCode, "openrouter-tidak-tersedia")
+    const broken = await extractWithGemini(new Uint8Array([1, 2, 3]), { name: "salah.pdf", type: "application/pdf" })
+    assert.equal(broken.ok, false)
+    if (!broken.ok) assert.equal(broken.errorCode, "fail-tidak-sah")
+  } finally {
+    if (oldKey === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = oldKey
+  }
 })
 
-test("ekstraksi hanya memerlukan Mistral dan Nous; tiada fallback Gemini", async () => {
+test("ekstraksi memerlukan OPENROUTER_API_KEY apabila tiada kunci ditetapkan", async () => {
   const pdf = await PDFDocument.create()
   const page = pdf.addPage()
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   page.drawText("Hemoglobin 11.2 g/dL", { x: 50, y: 690, size: 12, font })
   const bytes = new Uint8Array(await pdf.save())
-  const oldMistral = process.env.MISTRAL_API_KEY
-  const oldNous = process.env.NOUS_API_KEY
-  delete process.env.MISTRAL_API_KEY
-  delete process.env.NOUS_API_KEY
+  const oldKey = process.env.OPENROUTER_API_KEY
+  delete process.env.OPENROUTER_API_KEY
   try {
     const result = await extractWithGemini(bytes, { name: "imbasan.pdf", type: "application/pdf" })
     assert.equal(result.ok, false)
     if (!result.ok) {
-      assert.equal(result.errorCode, "tiada-enjin")
-      assert.match(result.errorMessage, /MISTRAL_API_KEY dan NOUS_API_KEY/)
+      assert.equal(result.errorCode, "openrouter-tidak-tersedia")
+      assert.match(result.errorMessage, /OPENROUTER_API_KEY/)
     }
   } finally {
-    if (oldMistral === undefined) delete process.env.MISTRAL_API_KEY
-    else process.env.MISTRAL_API_KEY = oldMistral
-    if (oldNous === undefined) delete process.env.NOUS_API_KEY
-    else process.env.NOUS_API_KEY = oldNous
+    if (oldKey === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = oldKey
   }
 })

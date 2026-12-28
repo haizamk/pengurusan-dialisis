@@ -1,8 +1,8 @@
-import { catalogueForName, parseLabNumber, unitAppearsInText, type ParsedObservation, type ParsedReport } from "@/lib/lab-parse"
+import { catalogueForName, normaliseLabUnit, parseLabNumber, unitAppearsInText, type ParsedObservation, type ParsedReport } from "@/lib/lab-parse"
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"] as const
-export const MAX_GEMINI_FILE_BYTES = 4 * 1024 * 1024
+export const MAX_GEMINI_FILE_BYTES = 20 * 1024 * 1024
 
 export const GEMINI_RESPONSE_SCHEMA = {
   type: "object",
@@ -151,10 +151,14 @@ export function observationsFromGemini(payload: GeminiPayload): { report: Parsed
     }
     const bounded = item.valueText ? /(?:<=|>=|<|>|≤|≥)\s*[-+]?\d/.test(item.valueText) : false
     const numbers = item.valueText ? [...item.valueText.matchAll(/[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?/g)].map((match) => parseLabNumber(match[0])).filter((value): value is number => value != null) : []
-    const unit = item.unit && unitAppearsInText(item.visibleText, item.unit) ? item.unit.replace(/\s+/g, "").replace("μ", "µ").toLowerCase() : null
+    const unit = item.unit && unitAppearsInText(item.visibleText, item.unit) ? normaliseLabUnit(item.unit) : null
     if (item.unit && !unit) rejected += 1
     const catalogue = catalogueForName(item.name)
-    const certain = Boolean(item.valueText) && numbers.length === 1 && Boolean(unit) && Boolean(catalogue) && !bounded && !item.uncertain
+    const unitAllowed =
+      unit != null &&
+      catalogue != null &&
+      catalogue.units.some((allowed) => normaliseLabUnit(allowed) === unit)
+    const certain = Boolean(item.valueText) && numbers.length === 1 && unitAllowed && Boolean(catalogue) && !bounded && !item.uncertain
     const snippet = item.page ? `Halaman ${item.page}: ${item.visibleText}` : item.visibleText
     observations.push({
       originalName: catalogue && certain ? catalogue.label : item.name,

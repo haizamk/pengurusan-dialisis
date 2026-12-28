@@ -199,18 +199,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     busy,
     accountEmail,
     profile,
-    applications,
     signOut,
   } = useStore()
   const [centreOpen, setCentreOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
-  const canManageCentres = source === "local"
-  const needsLogin = source === "supabase" && ready && !accountEmail
-  const needsLink = source === "supabase" && ready && Boolean(accountEmail) && !profile
+  const canManageCentres = source === "local" || profile?.role === "super_admin"
+  const needsLogin = source === "server" && ready && !accountEmail
+  const needsLink = source === "server" && ready && Boolean(accountEmail) && !profile
   const pending = profile?.role === "pesakit" && profile.status === "menunggu"
   const rejected = profile?.role === "pesakit" && profile.status === "tolak"
   const showApp = ready && !needsLogin && !needsLink && !pending && !rejected
-  const waiting = applications.filter((item) => item.status === "menunggu").length
 
   return (
     <>
@@ -239,7 +237,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <RejectedScreen />
         </div>
       ) : null}
-    <div className={showApp ? "min-h-dvh bg-[radial-gradient(ellipse_at_top,rgba(25,113,125,0.10),transparent_42%),var(--background)]" : "hidden"} aria-hidden={showApp ? undefined : true}>
+    {showApp ? (
+    <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,rgba(25,113,125,0.10),transparent_42%),var(--background)]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-sidebar-border/80 bg-sidebar text-sidebar-foreground shadow-xl shadow-black/10 lg:flex">
         <div className="border-b border-sidebar-border/80 px-5 py-6">
           <div className="flex items-center gap-3">
@@ -254,14 +253,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <SideNav />
         </Suspense>
         <div className="space-y-3 border-t border-sidebar-border/80 px-4 py-4 text-xs leading-5 text-sidebar-foreground/70">
-          <p>{source === "supabase" ? "Disambung ke Supabase." : "Data contoh disimpan pada pelayar ini."}</p>
+          <p>{source === "server" ? "Disambung ke pelayan PostgreSQL." : "Data contoh disimpan pada pelayar ini."}</p>
           {profile ? (
             <p>
               {profile.fullName}
               <span className="block">{profile.role === "super_admin" ? "Super admin" : "Pesakit"} · {accountEmail}</span>
             </p>
           ) : null}
-          {source === "supabase" ? (
+          {source === "server" ? (
             <Button
               variant="outline"
               className="h-9 w-full border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -271,7 +270,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               Keluar
             </Button>
           ) : (
-            <p>Next.js · Supabase · Netlify</p>
+            <p>Next.js · PostgreSQL · Coolify</p>
           )}
         </div>
       </aside>
@@ -289,7 +288,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <p className="mt-1 text-xs text-muted-foreground">{profile?.role === "super_admin" ? "Portal master admin" : profile?.role === "pesakit" ? "Ruang kesihatan peribadi" : "Ringkasan operasi"}</p>
               </div>
             </div>
-            {source === "supabase" ? (
+            {source === "server" ? (
               <Button variant="outline" className="h-10 shrink-0 rounded-xl px-3 lg:hidden" disabled={busy} onClick={() => void signOut()}>
                 Keluar
               </Button>
@@ -339,9 +338,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ) : null}
           {error ? (
             <p className="border-t border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive lg:px-8">
-              {source === "supabase"
-                ? `Supabase tidak dapat dibaca (${error}).`
-                : `Supabase tidak dapat dibaca (${error}). Aplikasi menggunakan data tempatan.`}
+              {source === "server"
+                ? `Pelayan tidak dapat dibaca (${error}).`
+                : `Ralat data tempatan (${error}).`}
             </p>
           ) : null}
         </header>
@@ -379,6 +378,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </DialogContent>
       </Dialog>
     </div>
+    ) : null}
     </>
   )
 }

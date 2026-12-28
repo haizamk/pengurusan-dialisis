@@ -9,7 +9,7 @@ export const PATIENT_STATUS = {
   failed: "Ekstraksi tidak berjaya — sila cuba kaedah lain atau masukkan keputusan secara manual.",
 } as const
 
-export type ExtractionMethod = "gemini" | "pdf-teks" | "ocr" | "pdf-teks+ocr" | "tiada"
+export type ExtractionMethod = "openrouter" | "gemini" | "pdf-teks" | "ocr" | "pdf-teks+ocr" | "tiada"
 
 export type ExtractionDiagnostic = {
   documentId: string | null
@@ -225,12 +225,12 @@ export async function extractReport(
     try {
       gemini = await requestGemini(bytes, file)
     } catch (error) {
-      diagnostic.errorCode = "gemini-gagal"
+      diagnostic.errorCode = "ekstrak-gagal"
       diagnostic.errorMessage = sanitiseError(error)
     }
     if (gemini?.ok) {
       const text = textFromGeminiReport(gemini.extract)
-      diagnostic.method = "gemini"
+      diagnostic.method = "openrouter"
       diagnostic.provider = gemini.extract.model
       diagnostic.selectableText = false
       diagnostic.pageCount = kind === "pdf" ? null : 1
@@ -249,7 +249,11 @@ export async function extractReport(
         diagnostic,
       }
     }
-    if (gemini && gemini.errorCode !== "gemini-tidak-tersedia") {
+    if (
+      gemini &&
+      gemini.errorCode !== "openrouter-tidak-tersedia" &&
+      gemini.errorCode !== "gemini-tidak-tersedia"
+    ) {
       diagnostic.errorCode = gemini.errorCode
       diagnostic.errorMessage = gemini.errorMessage
     }
