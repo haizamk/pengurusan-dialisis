@@ -221,3 +221,58 @@ test("nilai tidak pasti tidak boleh disahkan tanpa semakan eksplisit", () => {
   })
   assert.equal("error" in refused, true)
 })
+
+test("autoConfirmExtracted mengesahkan bacaan bernombor, kekalkan kualitatif, dan guna tarikh sandaran", async () => {
+  const { autoConfirmExtracted } = await import("./lab-archive")
+  const draft = draftFromText({
+    id: "dokumen-auto",
+    patientId: "pesakit-a",
+    fileName: "oktober.pdf",
+    mime: "application/pdf",
+    byteSize: 40,
+    sha256: "xyz",
+    text: "Hemoglobin 11.4 g/dL",
+    uploadedAt: "2026-10-02T00:00:00.000Z",
+    note: PATIENT_STATUS.found,
+    extractionStatus: "separa",
+    reportDate: null,
+    dateUncertain: true,
+    observations: [
+      {
+        originalName: "Hemoglobin",
+        standardKey: "hemoglobin",
+        value: 11.4,
+        unit: "g/dl",
+        refText: "(12.0 - 18.0)",
+        abnormalFlag: "L",
+        uncertain: false,
+        snippet: "Hemoglobin 11.4 g/dL (12.0 - 18.0)",
+      },
+      {
+        originalName: "HIV Ag/Ab",
+        standardKey: null,
+        value: null,
+        unit: null,
+        refText: "(ECLIA)",
+        abnormalFlag: null,
+        uncertain: true,
+        snippet: "HIV Ag/Ab Non Reactive (ECLIA)",
+      },
+    ],
+  })
+
+  const auto = autoConfirmExtracted(draft, "2026-10-02")
+  assert.equal(auto.confirmedCount, 1)
+  assert.equal(auto.document.reviewStatus, "disahkan")
+  assert.match(auto.document.note, /2026-10-02/)
+
+  const hb = auto.observations.find((row) => row.originalName === "Hemoglobin")
+  assert.equal(hb?.status, "disahkan")
+  assert.equal(hb?.uncertain, false)
+  assert.equal(hb?.takenOn, "2026-10-02")
+
+  const hiv = auto.observations.find((row) => row.originalName === "HIV Ag/Ab")
+  assert.equal(hiv?.status, "perlu_semakan")
+  assert.equal(hiv?.value, null)
+  assert.equal(hiv?.takenOn, "2026-10-02")
+})

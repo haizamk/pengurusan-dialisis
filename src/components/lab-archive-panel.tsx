@@ -1,14 +1,33 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { ExternalLink, FileText, RefreshCw, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
+import {
+  BloodEditDialog,
+  type BloodRowEditDraft,
+  type BloodRowEditInitial,
+} from "@/components/blood-edit-dialog"
+import {
+  BloodResultsTable,
+  type UnifiedBloodRow,
+} from "@/components/blood-results-table"
 import { ChoiceSelect } from "@/components/choice-select"
 import { DietEducation } from "@/components/diet-education"
-import { ParameterCharts, resultRows } from "@/components/parameter-charts"
+import { ParameterCharts } from "@/components/parameter-charts"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { MARKERS } from "@/lib/blood"
 import { createUuid } from "@/lib/client-crypto"
+import { formatDate } from "@/lib/format"
 import {
   buildLabAnalysis,
   fromBloodRecords,
@@ -19,18 +38,11 @@ import {
   type ConfirmedResult,
 } from "@/lib/lab-analysis"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
   BLOOD_RECORD_FIELDS,
   applyConfirmation,
   applyReextraction,
   auditChange,
+  autoConfirmExtracted,
   deleteLabDocument,
   draftFromText,
   loadLabArchive,
@@ -38,21 +50,27 @@ import {
   saveLabImport,
   savePatientArchive,
   serverLabDocumentUrl,
-  withoutDuplicateConfirmed,
   type ArchiveData,
   type LabDocument,
   type LabObservation,
 } from "@/lib/lab-archive"
-import { LAB_PARAMETERS, parseLabNumber, validateLabFile } from "@/lib/lab-parse"
+import { normaliseLabUnit, validateLabFile, type ParsedObservation } from "@/lib/lab-parse"
 import { extractReport, PATIENT_STATUS, type ExtractionDiagnostic } from "@/lib/pdf-text"
-import type { ParsedObservation } from "@/lib/lab-parse"
 import { useStore } from "@/lib/store"
 import type { BloodRecord } from "@/lib/types"
-import { formatDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 type Section = "upload" | "charts" | "diet" | "analysis" | "history"
 
 const EMPTY = "Belum ada rekod darah. Muat naik laporan makmal untuk menyimpan keputusan, melihat graf dan mendapatkan penerangan berdasarkan data sebenar."
+
+function todayIsoLocal() {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, "0")
+  const d = String(now.getDate()).padStart(2, "0")
+  return `${y}-${m}-${d}`
+}
 
 export function useOwnPatient() {
   const store = useStore()
@@ -63,20 +81,17 @@ export function useOwnPatient() {
 }
 
 export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analysis", "history"] }: { sections?: Section[] }) {
-  const { patientId, blocked, patients, labs, saveLab, profile, chosen, setChosen, source } = useOwnPatient()
+  const { patientId, blocked, patients, labs, saveLab, removeLab, profile, chosen, setChosen, source } = useOwnPatient()
   const [data, setData] = useState<ArchiveData | null>(null)
   const [cloudNote, setCloudNote] = useState<string | null>(null)
-  const [activeId, setActiveId] = useState<string | null>(null)
   const [deletingDoc, setDeletingDoc] = useState<LabDocument | null>(null)
   const [duplicateFile, setDuplicateFile] = useState<File | null>(null)
   const [reading, setReading] = useState(false)
   const [uploadStage, setUploadStage] = useState<"validating" | "archiving" | "extracting" | "saving" | "done" | "error" | null>(null)
   const [analysisStage, setAnalysisStage] = useState<"session" | "sending" | "analysing" | "saving" | null>(null)
   const [analysing, setAnalysing] = useState(false)
-  const [parameter, setParameter] = useState("all")
-  const [range, setRange] = useState<"3m" | "6m" | "12m" | "all">("all")
-  const [today, setToday] = useState("")
-  const pendingLabs = useRef(new Map<string, BloodRecord>())
+  const [editingRow, setEditingRow] = useState<UnifiedBloodRow | null>(null)
+  const [addingRow, setAddingRow] = useState(false)
   const readingRef = useRef(false)
   const dataRef = useRef<ArchiveData | null>(null)
   const showDiagnostics = useSyncExternalStore(subscribeDiagnostics, readDiagnostics, () => false)
@@ -87,7 +102,6 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
 
   useEffect(() => {
     if (!patientId) return
-    pendingLabs.current.clear()
     let cancel = false
     void loadLabArchive(patientId, source).then((result) => {
       if (cancel) return
@@ -101,19 +115,78 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   }, [patientId, source])
 
   const ownLabs = useMemo(() => labs.filter((item) => item.patientId === patientId), [labs, patientId])
-  const activeObservations = useMemo(
-    () => data?.observations.filter((item) => item.documentId === activeId) ?? [],
-    [data, activeId],
-  )
+
   const confirmed = useMemo(() => {
     if (!data) return [] as ConfirmedResult[]
-    const extracted = observationsToConfirmed(data.observations.map((row) => ({
-      ...row,
-      label: row.originalName,
-      source: row.source === "pesakit" ? "manual" as const : "disahkan" as const,
-    })))
+    const extracted = observationsToConfirmed(
+      data.observations.map((row) => ({
+        ...row,
+        label: row.originalName,
+        source: row.source === "pesakit" ? ("manual" as const) : ("disahkan" as const),
+      })),
+    )
     return mergeConfirmed(extracted, fromBloodRecords(ownLabs))
   }, [data, ownLabs])
+
+  const tableRows = useMemo<UnifiedBloodRow[]>(() => {
+    const observations = data?.observations ?? []
+    const obsRows: UnifiedBloodRow[] = observations.map((row) => ({
+      id: `obs:${row.id}`,
+      kind: "observation",
+      observationId: row.id,
+      documentId: row.documentId,
+      takenOn: row.takenOn,
+      originalName: row.originalName,
+      standardKey: row.standardKey,
+      value: row.value,
+      unit: row.unit,
+      refText: row.refText,
+      abnormalFlag: row.abnormalFlag,
+      uncertain: row.uncertain,
+      status: row.status,
+      snippet: row.snippet,
+    }))
+
+    const coveredKeys = new Set<string>()
+    for (const row of observations) {
+      if (!row.takenOn || !row.standardKey || row.value == null) continue
+      const mappedField = BLOOD_RECORD_FIELDS.find(
+        (item) => item.key === row.standardKey && item.unit === (row.unit ? normaliseLabUnit(row.unit) : ""),
+      )
+      if (mappedField) {
+        coveredKeys.add(`${row.takenOn}|${mappedField.field}`)
+      }
+    }
+
+    const manualRows: UnifiedBloodRow[] = []
+    for (const lab of ownLabs) {
+      for (const marker of MARKERS) {
+        const val = lab[marker.key]
+        if (val == null || !Number.isFinite(val)) continue
+        if (coveredKeys.has(`${lab.takenOn}|${marker.key}`)) continue
+        manualRows.push({
+          id: `lab:${lab.id}:${marker.key}`,
+          kind: "manual_record",
+          bloodRecordId: lab.id,
+          bloodField: marker.key,
+          documentId: null,
+          takenOn: lab.takenOn,
+          originalName: marker.label,
+          standardKey: marker.key,
+          value: val,
+          unit: normaliseLabUnit(marker.unit),
+          refText: null,
+          abnormalFlag: null,
+          uncertain: false,
+          status: "disahkan",
+          snippet: lab.notes || "Rekod manual.",
+        })
+      }
+    }
+
+    return [...obsRows, ...manualRows]
+  }, [data, ownLabs])
+
   const live = useMemo(() => buildLabAnalysis(confirmed, ""), [confirmed])
   const urgent = safetyMessages(confirmed)
 
@@ -128,6 +201,66 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
     setData(next)
     const note = await savePatientArchive(patientId, next, source)
     if (note) setCloudNote(note)
+  }
+
+  async function mirrorBloodRecordsBatch(
+    rows: LabObservation[],
+    fileName: string,
+    overwriteExisting = false,
+  ) {
+    if (!patientId) return
+    const grouped = new Map<string, BloodRecord>()
+    const actionMap = new Map<string, "insert" | "update">()
+
+    for (const row of rows) {
+      if (row.value == null || !Number.isFinite(row.value) || row.status !== "disahkan" || !row.takenOn) continue
+      const unitNorm = row.unit ? normaliseLabUnit(row.unit) : ""
+      const mapped = BLOOD_RECORD_FIELDS.find((item) => item.key === row.standardKey && item.unit === unitNorm)
+      if (!mapped) continue
+
+      let record = grouped.get(row.takenOn)
+      if (!record) {
+        const existing = ownLabs.find((item) => item.takenOn === row.takenOn)
+        if (existing) {
+          record = { ...existing }
+          actionMap.set(row.takenOn, "update")
+        } else {
+          record = {
+            id: createUuid(),
+            patientId,
+            takenOn: row.takenOn,
+            hemoglobin: null,
+            ureaPre: null,
+            ureaPost: null,
+            creatinine: null,
+            potassium: null,
+            phosphate: null,
+            calcium: null,
+            sodium: null,
+            albumin: null,
+            notes: `Diekstrak daripada laporan ${fileName}.`,
+            createdAt: new Date().toISOString(),
+          }
+          actionMap.set(row.takenOn, "insert")
+        }
+        grouped.set(row.takenOn, record)
+      }
+
+      if (overwriteExisting || record[mapped.field] == null) {
+        grouped.set(row.takenOn, { ...record, [mapped.field]: row.value })
+      }
+    }
+
+    for (const [takenOn, record] of grouped.entries()) {
+      const action = actionMap.get(takenOn) ?? "insert"
+      const original = action === "update" ? ownLabs.find((item) => item.takenOn === takenOn) : null
+      const changed =
+        !original ||
+        BLOOD_RECORD_FIELDS.some(({ field }) => original[field] !== record[field])
+      if (changed) {
+        await saveLab(record, action)
+      }
+    }
   }
 
   async function upload(file: File, allowDuplicate: boolean) {
@@ -164,7 +297,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       if (stored.duplicate) {
         setUploadStage("done")
         setDuplicateFile(typed)
-        toast.message("Fail yang sama pernah dimuat naik. Gunakan Cuba baca semula pada laporan itu, atau simpan sebagai pembetulan jika anda mahu salinan baharu.")
+        toast.message("Fail yang sama pernah dimuat naik. Gunakan Baca semula pada laporan itu, atau simpan sebagai pembetulan jika anda mahu salinan baharu.")
         return
       }
       setDuplicateFile(null)
@@ -175,7 +308,6 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       if (loaded.cloudNote) setCloudNote(loaded.cloudNote)
       const document = stored.document
       if (!document) return
-      setActiveId(document.id)
       setUploadStage("extracting")
       let text = ""
       let note: string = PATIENT_STATUS.failed
@@ -210,12 +342,17 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         reportDate,
         dateUncertain,
       })
+      const auto = autoConfirmExtracted(draft, todayIsoLocal())
       const current = dataRef.current ?? loaded.data
       setUploadStage("saving")
-      await commit(applyReextraction(current, document.id, draft))
-      if (draft.observations.length > 0) {
+      await commit(applyReextraction(current, document.id, { document: auto.document, observations: auto.observations }))
+      await mirrorBloodRecordsBatch(auto.observations, typed.name)
+      if (auto.confirmedCount > 0) {
         setUploadStage("done")
-        toast.success(PATIENT_STATUS.found)
+        toast.success(`${auto.confirmedCount} bacaan darah berjaya dimasukkan ke dalam jadual.`)
+      } else if (draft.observations.length > 0) {
+        setUploadStage("done")
+        toast.message("Laporan dibaca. Semak bacaan yang ditemui dalam jadual.")
       } else {
         setUploadStage("error")
         toast.message(PATIENT_STATUS.failed)
@@ -233,9 +370,11 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
     if (!dataRef.current || !patientId || readingRef.current) return
     readingRef.current = true
     setReading(true)
+    setUploadStage("extracting")
     try {
       const blob = await openLabDocument(document, source)
       if (!blob) {
+        setUploadStage("error")
         toast.error("Fail asal tidak dijumpai. Laporan yang dimuat naik tidak dipadam.")
         return
       }
@@ -257,112 +396,174 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         reportDate: outcome.reportDate,
         dateUncertain: outcome.dateUncertain,
       })
+      const auto = autoConfirmExtracted(draft, todayIsoLocal())
       const latest = dataRef.current
       if (!latest) return
-      await commit(applyReextraction(latest, document.id, draft))
-      if (draft.observations.length > 0) toast.success(PATIENT_STATUS.found)
-      else toast.message(PATIENT_STATUS.failed)
+      setUploadStage("saving")
+      await commit(applyReextraction(latest, document.id, { document: auto.document, observations: auto.observations }))
+      await mirrorBloodRecordsBatch(auto.observations, document.fileName)
+      if (auto.confirmedCount > 0) {
+        setUploadStage("done")
+        toast.success(`${auto.confirmedCount} bacaan darah berjaya dimasukkan ke dalam jadual.`)
+      } else if (draft.observations.length > 0) {
+        setUploadStage("done")
+        toast.message("Laporan dibaca semula. Semak bacaan yang ditemui dalam jadual.")
+      } else {
+        setUploadStage("error")
+        toast.message(PATIENT_STATUS.failed)
+      }
+    } catch {
+      setUploadStage("error")
+      toast.error("Gagal membaca semula laporan. Rekod sedia ada kekal selamat.")
     } finally {
       readingRef.current = false
       setReading(false)
     }
   }
 
-  async function confirmRow(row: LabObservation, draft: ReviewDraft) {
+  async function confirmAllPending(documentId?: string) {
     const latest = dataRef.current
     if (!latest || !patientId) return
-    if (!draft.accept) {
-      toast.error("Tandakan bahawa anda telah menyemak nilai pada laporan.")
-      return
-    }
-    if (draft.value.trim() === "") {
-      toast.error("Nilai kosong tidak disimpan, termasuk sebagai sifar.")
-      return
-    }
-    const parsedValue = parseLabNumber(draft.value)
-    if (parsedValue == null) {
-      toast.error("Nilai tidak sah.")
-      return
-    }
-    const updatedAt = new Date().toISOString()
-    const result = applyConfirmation(row, {
-      value: parsedValue,
-      unit: draft.unit,
-      takenOn: draft.takenOn,
-      standardKey: draft.standardKey || null,
-      originalName: draft.originalName,
-      acceptUnclear: true,
-      updatedAt,
+    const fallback = todayIsoLocal()
+    const nowIso = new Date().toISOString()
+    const confirmedRows: LabObservation[] = []
+    let count = 0
+
+    const observations = latest.observations.map((row) => {
+      if (documentId && row.documentId !== documentId) return row
+      if (row.status === "disahkan") return row
+      if (row.value == null || !Number.isFinite(row.value) || !row.unit?.trim()) return row
+      const doc = row.documentId ? latest.documents.find((item) => item.id === row.documentId) : null
+      const takenOn = row.takenOn || doc?.reportDate || fallback
+      const next: LabObservation = {
+        ...row,
+        takenOn,
+        status: "disahkan",
+        uncertain: false,
+        updatedAt: nowIso,
+      }
+      count += 1
+      confirmedRows.push(next)
+      return next
     })
-    if ("error" in result) {
-      toast.error(result.error)
+
+    if (count === 0) {
+      toast.message("Tiada bacaan bernombor yang perlu disahkan.")
       return
     }
-    const others = latest.observations.filter((item) => item.id !== row.id)
-    const { skipped } = withoutDuplicateConfirmed(others, [result.row])
-    if (skipped.length > 0) {
-      toast.message("Keputusan yang sama sudah disahkan. Salinan baharu tidak ditambah.")
-      return
-    }
-    const audit = auditChange(row, result.row, updatedAt)
-    const observations = latest.observations.map((item) => (item.id === row.id ? result.row : item))
-    const documents = latest.documents.map((item) => item.id === row.documentId ? { ...item, reviewStatus: documentStatus(observations, item.id) } : item)
-    await commit({ ...latest, documents, observations, audits: audit ? [...latest.audits, audit] : latest.audits })
-    await mirrorBloodRecord(result.row, documents.find((item) => item.id === row.documentId)?.fileName ?? "laporan")
-    toast.success("Keputusan disahkan dan disimpan.")
+
+    const documents = latest.documents.map((item) => ({
+      ...item,
+      reviewStatus: documentStatus(observations, item.id),
+    }))
+    await commit({ ...latest, documents, observations })
+    await mirrorBloodRecordsBatch(confirmedRows, "laporan makmal")
+    toast.success(`${count} bacaan darah disahkan dan dimasukkan ke rekod trend.`)
   }
 
-  async function mirrorBloodRecord(row: LabObservation, fileName: string) {
-    if (!patientId || row.value == null || row.status !== "disahkan") return
-    const mapped = BLOOD_RECORD_FIELDS.find((item) => item.key === row.standardKey && item.unit === row.unit)
-    if (!mapped) return
-    const existing = pendingLabs.current.get(row.takenOn) ?? ownLabs.find((item) => item.takenOn === row.takenOn)
-    if (existing?.[mapped.field] != null) return
-    const base: BloodRecord = existing ?? {
-      id: createUuid(),
-      patientId,
-      takenOn: row.takenOn,
-      hemoglobin: null,
-      ureaPre: null,
-      ureaPost: null,
-      creatinine: null,
-      potassium: null,
-      phosphate: null,
-      calcium: null,
-      sodium: null,
-      albumin: null,
-      notes: `Disahkan daripada laporan ${fileName}. Medan yang sudah ada tidak ditulis semula.`,
-      createdAt: new Date().toISOString(),
-    }
-    const next = { ...base, [mapped.field]: row.value }
-    pendingLabs.current.set(row.takenOn, next)
-    await saveLab(next, existing ? "update" : "insert")
-  }
-
-  async function addManual(documentId: string | null) {
+  async function saveEditedRow(draft: BloodRowEditDraft) {
+    if (!patientId) return
     const latest = dataRef.current
-    if (!latest || !patientId) return
-    const now = new Date().toISOString()
-    const row: LabObservation = {
-      id: createUuid(),
-      patientId,
-      documentId,
-      takenOn: "",
-      originalName: "",
-      standardKey: null,
-      value: null,
-      unit: null,
-      refText: null,
-      abnormalFlag: null,
-      specimen: null,
-      uncertain: true,
-      snippet: "Dimasukkan oleh pesakit. Bukan hasil ekstrak.",
-      status: "perlu_semakan",
-      source: "pesakit",
-      createdAt: now,
-      updatedAt: now,
+    const updatedAt = new Date().toISOString()
+
+    if (addingRow || !editingRow) {
+      if (!latest) return
+      const newObs: LabObservation = {
+        id: createUuid(),
+        patientId,
+        documentId: null,
+        takenOn: draft.takenOn,
+        originalName: draft.originalName,
+        standardKey: draft.standardKey || null,
+        value: draft.value,
+        unit: normaliseLabUnit(draft.unit),
+        refText: draft.refText || null,
+        abnormalFlag: draft.abnormalFlag || null,
+        specimen: null,
+        uncertain: false,
+        snippet: "Dimasukkan secara manual.",
+        status: "disahkan",
+        source: "pesakit",
+        createdAt: updatedAt,
+        updatedAt,
+      }
+      await commit({ ...latest, observations: [...latest.observations, newObs] })
+      await mirrorBloodRecordsBatch([newObs], "rekod manual", true)
+      toast.success("Bacaan darah baharu disimpan.")
+      return
     }
-    await commit({ ...latest, observations: [...latest.observations, row] })
+
+    if (editingRow.kind === "manual_record" && editingRow.bloodRecordId && editingRow.bloodField) {
+      const existing = ownLabs.find((item) => item.id === editingRow.bloodRecordId)
+      if (!existing) throw new Error("Rekod darah asal tidak dijumpai.")
+      await saveLab({ ...existing, [editingRow.bloodField]: draft.value }, "update")
+      toast.success("Bacaan darah dikemas kini.")
+      return
+    }
+
+    if (editingRow.kind === "observation" && editingRow.observationId && latest) {
+      const row = latest.observations.find((item) => item.id === editingRow.observationId)
+      if (!row) throw new Error("Baris bacaan tidak dijumpai.")
+      const result = applyConfirmation(row, {
+        value: draft.value,
+        unit: draft.unit,
+        takenOn: draft.takenOn,
+        standardKey: draft.standardKey || null,
+        originalName: draft.originalName,
+        refText: draft.refText || null,
+        abnormalFlag: draft.abnormalFlag || null,
+        acceptUnclear: true,
+        updatedAt,
+      })
+      if ("error" in result) {
+        throw new Error(result.error)
+      }
+      const audit = auditChange(row, result.row, updatedAt)
+      const observations = latest.observations.map((item) => (item.id === row.id ? result.row : item))
+      const documents = latest.documents.map((item) =>
+        item.id === row.documentId
+          ? { ...item, reviewStatus: documentStatus(observations, item.id) }
+          : item,
+      )
+      await commit({
+        ...latest,
+        documents,
+        observations,
+        audits: audit ? [...latest.audits, audit] : latest.audits,
+      })
+      const sourceDocName =
+        documents.find((item) => item.id === row.documentId)?.fileName ?? "laporan"
+      await mirrorBloodRecordsBatch([result.row], sourceDocName, true)
+      toast.success("Bacaan darah dikemas kini.")
+    }
+  }
+
+  async function deleteEditedRow() {
+    if (!editingRow || !patientId) return
+
+    if (editingRow.kind === "manual_record" && editingRow.bloodRecordId && editingRow.bloodField) {
+      const existing = ownLabs.find((item) => item.id === editingRow.bloodRecordId)
+      if (!existing) return
+      const updated: BloodRecord = { ...existing, [editingRow.bloodField]: null }
+      const stillHasMarker = MARKERS.some((marker) => updated[marker.key] != null)
+      if (stillHasMarker) await saveLab(updated, "update")
+      else await removeLab(existing.id)
+      toast.success("Bacaan darah dipadam.")
+      return
+    }
+
+    const latest = dataRef.current
+    if (!latest || !editingRow.observationId) return
+    const target = latest.observations.find((item) => item.id === editingRow.observationId)
+    if (!target) return
+    const observations = latest.observations.filter((item) => item.id !== target.id)
+    const documents = latest.documents.map((item) =>
+      item.id === target.documentId
+        ? { ...item, reviewStatus: documentStatus(observations, item.id) }
+        : item,
+    )
+    await commit({ ...latest, documents, observations })
+    toast.success("Bacaan darah dipadam.")
   }
 
   async function saveAnalysis() {
@@ -408,7 +609,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       const stored = {
         id: createUuid(),
         patientId,
-        documentId: activeId,
+        documentId: null,
         createdAt,
         version: result.version,
         summary: result.summary,
@@ -459,19 +660,41 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       }
       dataRef.current = next
       setData(next)
-      if (activeId === target.id) setActiveId(null)
       toast.success("Dokumen laporan dipadam.")
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal memadam dokumen.")
     }
   }
 
-  const active = data?.documents.find((item) => item.id === activeId) ?? null
-  const history = resultRows(confirmed).filter((item) => parameter === "all" || item.standardKey === parameter)
-  const ranged = today && range !== "all" ? history.filter((item) => item.takenOn >= cutoff(today, range)) : history
+  const showBloodTable = sections.includes("upload") || sections.includes("history")
+
+  const editInitial: BloodRowEditInitial | null = addingRow
+    ? {
+        originalName: "",
+        standardKey: "",
+        value: "",
+        unit: "",
+        refText: "",
+        takenOn: todayIsoLocal(),
+        abnormalFlag: "",
+      }
+    : editingRow
+      ? {
+          id: editingRow.id,
+          originalName: editingRow.originalName,
+          standardKey: editingRow.standardKey ?? "",
+          value: editingRow.value == null ? "" : String(editingRow.value),
+          unit: editingRow.unit ?? "",
+          refText: editingRow.refText ?? "",
+          takenOn: editingRow.takenOn || todayIsoLocal(),
+          abnormalFlag: editingRow.abnormalFlag ?? "",
+          snippet: editingRow.snippet,
+          isManualBloodField: editingRow.kind === "manual_record",
+        }
+      : null
 
   return (
-    <div className="grid gap-8">
+    <div className="grid gap-6">
       {profile?.role !== "pesakit" ? (
         <div className="max-w-md">
           <Label htmlFor="pesakit-laporan">Pesakit</Label>
@@ -484,137 +707,179 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
           />
         </div>
       ) : null}
+
       {cloudNote ? <p className="rounded-2xl bg-muted px-4 py-3 text-sm leading-6">{cloudNote}</p> : null}
+
       {urgent.length > 0 ? (
-        <ul className="space-y-2 rounded-2xl bg-destructive/15 p-4 text-sm leading-6">
+        <ul className="space-y-2 rounded-2xl border border-destructive/35 bg-destructive/15 p-4 text-sm leading-6">
           {urgent.map((item) => <li key={item}>{item}</li>)}
         </ul>
       ) : null}
 
       {sections.includes("upload") ? (
-        <section className="grid gap-4">
-          <div>
-            <h2 className="font-heading text-2xl">Muat naik laporan</h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">PDF, JPG atau PNG sehingga 20 MB. Laporan baharu tidak memadam laporan lama.</p>
+        <section className="grid gap-4 rounded-3xl border border-border/80 bg-card/90 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.12)] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-xl">Muat naik laporan makmal</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                PDF, JPG atau PNG (maksimum 20 MB). Keputusan akan diekstrak dan terus masuk ke jadual.
+              </p>
+            </div>
+            <label
+              className={cn(
+                "inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-90",
+                reading && "pointer-events-none opacity-60",
+              )}
+            >
+              <Upload className="mr-2 size-4" />
+              {reading ? "Sedang membaca..." : "Pilih laporan makmal"}
+              <input
+                className="sr-only"
+                type="file"
+                disabled={reading}
+                accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ""
+                  if (file) void upload(file, false)
+                }}
+              />
+            </label>
           </div>
+
           {reading ? (
             <div role="status" aria-live="polite" className="rounded-2xl border border-primary/40 bg-primary/10 p-4">
               <div className="flex items-center justify-between gap-3">
-                <p className="font-semibold">{uploadStage === "validating" ? "Langkah 1/4 · Semak fail" : uploadStage === "archiving" ? "Langkah 2/4 · Simpan salinan asal" : uploadStage === "extracting" ? "Langkah 3/4 · Baca laporan" : "Langkah 4/4 · Simpan keputusan"}</p>
+                <p className="text-sm font-semibold">
+                  {uploadStage === "validating"
+                    ? "Langkah 1/4 · Semak fail"
+                    : uploadStage === "archiving"
+                      ? "Langkah 2/4 · Simpan salinan asal"
+                      : uploadStage === "extracting"
+                        ? "Langkah 3/4 · Baca laporan"
+                        : "Langkah 4/4 · Masukkan ke jadual"}
+                </p>
                 <span className="text-xs text-muted-foreground">Jangan tutup halaman</span>
               </div>
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: uploadStage === "validating" ? "12%" : uploadStage === "archiving" ? "32%" : uploadStage === "extracting" ? "68%" : "88%" }} />
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-500"
+                  style={{
+                    width:
+                      uploadStage === "validating"
+                        ? "12%"
+                        : uploadStage === "archiving"
+                          ? "32%"
+                          : uploadStage === "extracting"
+                            ? "68%"
+                            : "88%",
+                  }}
+                />
               </div>
-              <ol className="mt-3 grid gap-2 text-sm">
-                {[
-                  ["validating", "Semak jenis dan saiz fail"],
-                  ["archiving", "Simpan fail asal ke arkib pesakit"],
-                  ["extracting", "Ekstrak teks dengan AI (OpenRouter) / PDF / OCR"],
-                  ["saving", "Simpan bacaan untuk semakan manual"],
-                ].map(([stage, label], index) => {
-                  const stages = ["validating", "archiving", "extracting", "saving"]
-                  const current = stages.indexOf(uploadStage ?? "")
-                  const complete = index < current
-                  const activeStep = stage === uploadStage
-                  return <li key={stage} className="flex items-center gap-2"><span className={complete ? "text-primary" : activeStep ? "animate-pulse text-primary" : "text-muted-foreground"}>{complete ? "✓" : activeStep ? "●" : "○"}</span><span className={activeStep ? "font-semibold" : "text-muted-foreground"}>{label}</span></li>
-                })}
-              </ol>
             </div>
           ) : uploadStage === "done" ? (
-            <div role="status" className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">✓ Bacaan ditemui dan disimpan. Sila semak setiap nilai sebelum mengesahkan.</div>
+            <div role="status" className="rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-sm">
+              ✓ Bacaan darah berjaya diekstrak dan dipaparkan dalam jadual di bawah.
+            </div>
           ) : uploadStage === "error" ? (
-            <div role="status" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">Proses belum selesai. Semak mesej pada laporan dan cuba baca semula. Fail asal tidak sepatutnya dianggap sebagai keputusan yang telah disahkan.</div>
-          ) : <p className="text-sm leading-6 text-muted-foreground">{PATIENT_STATUS.waiting}</p>}
-          <p className="text-sm leading-6 text-muted-foreground">PDF, JPG atau PNG · maksimum 20 MB. PDF imbasan akan cuba dibaca menggunakan OCR jika teks tidak tersedia.</p>
-          <label className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground">
-            Pilih laporan makmal
-            <input
-              className="sr-only"
-              type="file"
-              disabled={reading}
-              accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ""
-                if (file) void upload(file, false)
-              }}
-            />
-          </label>
+            <div role="status" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm">
+              Proses belum selesai. Semak fail dan cuba tekan Baca semula.
+            </div>
+          ) : null}
+
           {duplicateFile ? (
-            <Button type="button" variant="outline" className="!h-12" onClick={() => void upload(duplicateFile, true)}>
+            <Button type="button" variant="outline" className="h-10 w-fit rounded-xl" onClick={() => void upload(duplicateFile, true)}>
               Simpan sebagai pembetulan
             </Button>
           ) : null}
-          {data && data.documents.length === 0 && ownLabs.length === 0 ? <p className="text-sm leading-6 text-muted-foreground">{EMPTY}</p> : null}
-          <div className="grid gap-3">
-            {(data?.documents ?? []).map((document) => (
-              <article key={document.id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-medium">{document.fileName}</h3>
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      {formatDate(document.uploadedAt.slice(0, 10))} · {statusLabel(document.reviewStatus)} · {extractionLabel(document)}
-                    </p>
-                    <p className="text-sm leading-6">{document.note}</p>
-                    {showDiagnostics ? <DiagnosticDetails diagnostic={document.diagnostic} /> : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" className="!h-12" onClick={() => void openDocument(document)}>Buka fail</Button>
-                    <Button type="button" variant="outline" className="!h-12" disabled={reading} onClick={() => void reread(document)}>Cuba baca semula</Button>
-                    <Button type="button" className="!h-12" onClick={() => setActiveId(document.id)}>Semak</Button>
-                    <Button type="button" variant="ghost" className="!h-12 text-destructive hover:text-destructive" disabled={reading} onClick={() => setDeletingDoc(document)}>Padam</Button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-          {active && data ? (
-            <ReviewCard
-              document={active}
-              observations={activeObservations}
-              onConfirm={(row, draft) => void confirmRow(row, draft)}
-              onOpen={() => void openDocument(active)}
-              onAdd={() => void addManual(active.id)}
-            />
+
+          {(data?.documents ?? []).length > 0 ? (
+            <div className="grid gap-2.5 border-t border-border/70 pt-4">
+              {(data?.documents ?? []).map((document) => {
+                const count = (data?.observations ?? []).filter((obs) => obs.documentId === document.id).length
+                return (
+                  <article
+                    key={document.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-background/45 px-4 py-3"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                        <FileText className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold">{document.fileName}</h3>
+                        <p className="text-xs text-muted-foreground">
+                          {document.reportDate
+                            ? formatDate(document.reportDate)
+                            : formatDate(document.uploadedAt.slice(0, 10))}
+                          {" · "}
+                          {count} ujian
+                          {" · "}
+                          {statusLabel(document.reviewStatus)}
+                        </p>
+                        {showDiagnostics ? <DiagnosticDetails diagnostic={document.diagnostic} /> : null}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 rounded-xl"
+                        onClick={() => void openDocument(document)}
+                      >
+                        <ExternalLink className="mr-1.5 size-3.5" />
+                        Buka fail
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 rounded-xl"
+                        disabled={reading}
+                        onClick={() => void reread(document)}
+                      >
+                        <RefreshCw className="mr-1.5 size-3.5" />
+                        Baca semula
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-9 rounded-xl text-destructive hover:text-destructive"
+                        disabled={reading}
+                        onClick={() => setDeletingDoc(document)}
+                      >
+                        <Trash2 className="mr-1.5 size-3.5" />
+                        Padam
+                      </Button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          ) : data && ownLabs.length === 0 ? (
+            <p className="text-sm leading-6 text-muted-foreground">{EMPTY}</p>
           ) : null}
         </section>
       ) : null}
 
-      {sections.includes("history") ? (
-        <section>
-          <h2 className="font-heading text-2xl">Sejarah keputusan disahkan</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <ChoiceSelect
-              value={parameter}
-              onChange={setParameter}
-              placeholder="Semua parameter"
-              options={[{ value: "all", label: "Semua parameter" }, ...LAB_PARAMETERS.map((item) => ({ value: item.key, label: item.label }))]}
-            />
-            {(["3m", "6m", "12m", "all"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={`min-h-12 rounded-xl border px-4 text-sm font-semibold transition-colors ${range === item ? "border-primary bg-primary/15 text-primary" : "border-border bg-background hover:bg-secondary/70"}`}
-                onClick={() => {
-                  setToday(new Date().toISOString().slice(0, 10))
-                  setRange(item)
-                }}
-              >
-                {item === "all" ? "Semua" : item === "3m" ? "3 bulan" : item === "6m" ? "6 bulan" : "12 bulan"}
-              </button>
-            ))}
-          </div>
-          {ranged.length === 0 ? <p className="mt-3 text-sm leading-6 text-muted-foreground">{confirmed.length === 0 ? EMPTY : "Tiada keputusan disahkan dalam tapisan ini."}</p> : (
-            <ul className="mt-3 divide-y divide-border">
-              {ranged.map((item) => (
-                <li key={`${item.standardKey}-${item.takenOn}-${item.value}-${item.unit}`} className="py-3 text-sm leading-6">
-                  <span className="font-medium">{item.label}</span> {item.value} {item.unit} pada {formatDate(item.takenOn)}. {item.source === "manual" ? "Rekod manual." : "Disahkan daripada laporan."} {item.refText ? `Julat tercetak: ${item.refText}.` : ""}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      {showBloodTable ? (
+        <BloodResultsTable
+          rows={tableRows}
+          documents={data?.documents ?? []}
+          reading={reading}
+          onEdit={(row) => {
+            setAddingRow(false)
+            setEditingRow(row)
+          }}
+          onAdd={() => {
+            setEditingRow(null)
+            setAddingRow(true)
+          }}
+          onConfirmAll={(docId) => void confirmAllPending(docId)}
+          onRereadDocument={(doc) => void reread(doc)}
+        />
       ) : null}
 
       {sections.includes("charts") ? (
@@ -692,12 +957,26 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
 
       {sections.includes("diet") ? <DietEducation notes={live.diet} disclaimer={live.disclaimer} /> : null}
 
+      <BloodEditDialog
+        open={addingRow || editingRow != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAddingRow(false)
+            setEditingRow(null)
+          }
+        }}
+        mode={addingRow ? "add" : "edit"}
+        initial={editInitial}
+        onSave={saveEditedRow}
+        onDelete={editingRow ? deleteEditedRow : undefined}
+      />
+
       <Dialog open={deletingDoc != null} onOpenChange={(open) => { if (!open) setDeletingDoc(null) }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Padam laporan makmal?</DialogTitle>
             <DialogDescription>
-              Fail {deletingDoc?.fileName ?? ""} dan draf yang belum disahkan akan dipadam. Keputusan yang telah disahkan kekal dalam sejarah rekod darah anda.
+              Fail {deletingDoc?.fileName ?? ""} dan draf yang belum disahkan akan dipadam. Keputusan yang telah disahkan kekal dalam jadual rekod darah anda.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -710,110 +989,11 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   )
 }
 
-type ReviewDraft = {
-  originalName: string
-  standardKey: string
-  value: string
-  unit: string
-  takenOn: string
-  accept: boolean
-}
-
-function ReviewCard({
-  document,
-  observations,
-  onConfirm,
-  onOpen,
-  onAdd,
-}: {
-  document: LabDocument
-  observations: LabObservation[]
-  onConfirm: (row: LabObservation, draft: ReviewDraft) => void
-  onOpen: () => void
-  onAdd: () => void
-}) {
-  const signature = observations.map((row) => `${row.id}:${row.updatedAt}:${row.status}:${row.value ?? ""}`).join("|")
-  const [state, setState] = useState(() => ({ signature, drafts: draftsFrom(observations) }))
-  if (state.signature !== signature) setState({ signature, drafts: draftsFrom(observations) })
-  const drafts = state.drafts
-  function setDrafts(next: Record<string, ReviewDraft>) {
-    setState({ signature, drafts: next })
-  }
-
-  return (
-    <div className="grid gap-4 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-heading text-2xl">Semakan {document.fileName}</h3>
-        <Button type="button" variant="outline" className="!h-12" onClick={onOpen}>Buka fail asal</Button>
-      </div>
-      {observations.length === 0 ? <p className="text-sm leading-6">{PATIENT_STATUS.failed} Tambah keputusan yang anda nampak pada laporan. Jangan isi nilai yang tidak pasti.</p> : null}
-      {observations.map((row) => {
-        const draft = drafts[row.id]
-        if (!draft) return null
-        return (
-          <div key={row.id} className="grid gap-3 border-t border-border pt-4">
-            <p className="text-sm leading-6">
-              {row.status === "disahkan" ? "Disahkan. " : "Belum disahkan. "}
-              {row.uncertain ? "Nilai atau tarikh tidak pasti. " : "Teks ini lengkap, tetapi masih perlukan semakan anda. "}
-              {row.source === "pesakit" ? "Dimasukkan pesakit." : "Diekstrak, belum menjadi rekod sehingga disahkan."}
-            </p>
-            <blockquote className="rounded-lg bg-muted px-3 py-2 text-sm leading-6">{row.snippet}</blockquote>
-            <Label htmlFor={`${row.id}-nama`}>Nama pada laporan</Label>
-            <Input id={`${row.id}-nama`} className="!h-12" value={draft.originalName} onChange={(event) => setDrafts({ ...drafts, [row.id]: { ...draft, originalName: event.target.value } })} />
-            <Label htmlFor={`${row.id}-parameter`}>Parameter standard</Label>
-            <ChoiceSelect
-              id={`${row.id}-parameter`}
-              value={draft.standardKey}
-              onChange={(value) => setDrafts({ ...drafts, [row.id]: { ...draft, standardKey: value } })}
-              placeholder="Biarkan jika tidak pasti"
-              options={LAB_PARAMETERS.map((item) => ({ value: item.key, label: item.label }))}
-            />
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <Label htmlFor={`${row.id}-nilai`}>Nilai</Label>
-                <Input id={`${row.id}-nilai`} className="!h-12" inputMode="decimal" value={draft.value} onChange={(event) => setDrafts({ ...drafts, [row.id]: { ...draft, value: event.target.value } })} />
-              </div>
-              <div>
-                <Label htmlFor={`${row.id}-unit`}>Unit</Label>
-                <Input id={`${row.id}-unit`} className="!h-12" value={draft.unit} onChange={(event) => setDrafts({ ...drafts, [row.id]: { ...draft, unit: event.target.value } })} />
-              </div>
-              <div>
-                <Label htmlFor={`${row.id}-tarikh`}>Tarikh ujian</Label>
-                <Input id={`${row.id}-tarikh`} className="!h-12" type="date" value={draft.takenOn} onChange={(event) => setDrafts({ ...drafts, [row.id]: { ...draft, takenOn: event.target.value } })} />
-              </div>
-            </div>
-            {row.refText ? <p className="text-sm leading-6">Julat tercetak: {row.refText}</p> : null}
-            <label className="flex min-h-12 items-center gap-3 text-sm">
-              <input type="checkbox" className="size-5" checked={draft.accept} onChange={(event) => setDrafts({ ...drafts, [row.id]: { ...draft, accept: event.target.checked } })} />
-              Saya telah semak nilai ini pada laporan asal.
-            </label>
-            <Button type="button" className="!h-12 w-fit" onClick={() => onConfirm(row, draft)}>Sahkan keputusan</Button>
-          </div>
-        )
-      })}
-      <Button type="button" variant="outline" className="!h-12 w-fit" onClick={onAdd}>Tambah keputusan manual</Button>
-    </div>
-  )
-}
-
-function draftsFrom(observations: LabObservation[]) {
-  const next: Record<string, ReviewDraft> = {}
-  for (const row of observations) {
-    next[row.id] = {
-      originalName: row.originalName,
-      standardKey: row.standardKey ?? "",
-      value: row.value == null ? "" : String(row.value),
-      unit: row.unit ?? "",
-      takenOn: row.takenOn,
-      accept: false,
-    }
-  }
-  return next
-}
-
 function documentStatus(observations: LabObservation[], documentId: string) {
   const rows = observations.filter((item) => item.documentId === documentId)
-  if (rows.length === 0 || rows.some((item) => item.status !== "disahkan")) return "perlu_semakan" as const
+  if (rows.length === 0 || rows.some((item) => item.status !== "disahkan" && item.value != null)) {
+    return "perlu_semakan" as const
+  }
   return "disahkan" as const
 }
 
@@ -830,18 +1010,12 @@ function readDiagnostics() {
   return params.get("diagnostik") === "1" || window.localStorage.getItem("ppd.lab-diagnostics") === "1"
 }
 
-function extractionLabel(document: LabDocument) {
-  if (document.processingStatus === "membaca") return PATIENT_STATUS.reading
-  if (document.extractionStatus === "terbaca" || document.extractionStatus === "separa") return PATIENT_STATUS.found
-  return PATIENT_STATUS.failed
-}
-
 function DiagnosticDetails({ diagnostic }: { diagnostic: ExtractionDiagnostic | null }) {
   if (!diagnostic) return null
   return (
     <details className="mt-2">
-      <summary className="min-h-12 cursor-pointer text-sm">Butiran teknikal</summary>
-      <dl className="grid gap-1 text-sm leading-6 text-muted-foreground">
+      <summary className="min-h-10 cursor-pointer text-xs">Butiran teknikal</summary>
+      <dl className="grid gap-1 text-xs leading-5 text-muted-foreground">
         <div>Kaedah: {diagnostic.method}. Model: {diagnostic.provider ?? "tiada"}. Peringkat: {diagnostic.stage}.</div>
         <div>Halaman: {diagnostic.pageCount ?? "tiada"}. Dibaca: {diagnostic.pagesRead}. Gagal: {diagnostic.pagesFailed}. Teks pilihan: {diagnostic.selectableText ? "ya" : "tidak"}.</div>
         <div>Panjang teks: {diagnostic.textLength}. Calon: {diagnostic.candidates}. Perlu semakan: {diagnostic.needsReview}. Masa: {diagnostic.durationMs} ms.</div>
@@ -857,11 +1031,4 @@ function mimeFromName(name: string) {
   if (extension === "pdf") return "application/pdf"
   if (extension === "png") return "image/png"
   return "image/jpeg"
-}
-
-function cutoff(today: string, range: "3m" | "6m" | "12m") {
-  const months = range === "3m" ? 3 : range === "6m" ? 6 : 12
-  const start = new Date(`${today}T00:00:00Z`)
-  start.setUTCMonth(start.getUTCMonth() - months)
-  return start.toISOString().slice(0, 10)
 }

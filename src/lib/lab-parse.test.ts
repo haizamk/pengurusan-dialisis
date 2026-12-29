@@ -143,3 +143,31 @@ test("koma ribu Malaysia, koma perpuluhan, tarikh tidak sah, dan nama bulan dipr
   const invalidDate = parseLabText("Tarikh: 15/25/2026\nHemoglobin 10.4 g/dL")
   assert.equal(invalidDate.reportDate, null)
 })
+
+test("formatDisplayUnit, evaluateReferenceStatus, qualitativeSnippetValue, dan % Saturation berfungsi dengan tepat", async () => {
+  const { catalogueForName, evaluateReferenceStatus, formatDisplayUnit, qualitativeSnippetValue } = await import("./lab-parse")
+  assert.equal(formatDisplayUnit("g/dl"), "g/dL")
+  assert.equal(formatDisplayUnit("mmol/l"), "mmol/L")
+  assert.equal(formatDisplayUnit("µmol/l"), "µmol/L")
+  assert.equal(formatDisplayUnit("10^3/ul"), "10^3/µL")
+  assert.equal(formatDisplayUnit("fl"), "fL")
+  assert.equal(formatDisplayUnit("u/l"), "U/L")
+
+  assert.equal(evaluateReferenceStatus(11.4, "(12.0 - 18.0)", "L"), "rendah")
+  assert.equal(evaluateReferenceStatus(6.1, "(3.5 - 5.1)", null), "tinggi")
+  assert.equal(evaluateReferenceStatus(45, "(35 - 52)", null), "normal")
+  assert.equal(evaluateReferenceStatus(10.4, "(5.8 -34.5)", null), "normal")
+  assert.equal(evaluateReferenceStatus(9, "(<50)", null), "normal")
+  assert.equal(evaluateReferenceStatus(50, "(<50)", null), "tinggi")
+  assert.equal(evaluateReferenceStatus(65, "(>60)", null), "normal")
+  assert.equal(evaluateReferenceStatus(60, "(>60)", null), "rendah")
+  assert.equal(evaluateReferenceStatus(10, null, "H"), "tinggi")
+  assert.equal(evaluateReferenceStatus(10, null, null), "tiada")
+
+  assert.equal(qualitativeSnippetValue("Halaman 3: HIV Ag/Ab | 爱滋病毒检验 Non Reactive | | (ECLIA)"), "Non Reactive")
+  assert.equal(qualitativeSnippetValue("Halaman 1: Potassium <5.5 mmol/L"), "<5.5")
+  assert.equal(qualitativeSnippetValue("Halaman 1: SGPT / ALT | 9 | U/L (<50)"), null)
+
+  assert.equal(catalogueForName("% Saturation")?.key, "tsat")
+  assert.equal(catalogueForName("Iron Saturation")?.key, "tsat")
+})

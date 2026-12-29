@@ -32,6 +32,8 @@ export const LAB_PARAMETERS: { key: string; label: string }[] = [
   { key: "sodium", label: "Natrium" },
   { key: "albumin", label: "Albumin" },
   { key: "urea", label: "Urea" },
+  { key: "ureaPre", label: "Urea (Pra)" },
+  { key: "ureaPost", label: "Urea (Pasca)" },
   { key: "creatinine", label: "Kreatinin" },
   { key: "ferritin", label: "Feritin" },
   { key: "tsat", label: "TSAT" },
@@ -114,10 +116,107 @@ function findCatalogue(line: string) {
   const hits = CATALOGUE.filter((item) => tokens.some((token) => item.pattern.test(token.replace(/\+/g, "+"))))
   const phraseHits = CATALOGUE.filter((item) => {
     if (item.key !== "tsat") return false
-    return /transferrin saturation|ketepuan transferin/i.test(line)
+    return /transferrin saturation|ketepuan transferin|%\s*saturation|iron saturation/i.test(line)
   })
   const combined = [...hits, ...phraseHits.filter((item) => !hits.includes(item))]
   return combined.length === 1 ? combined[0] : combined.length > 1 ? "ambiguous" : null
+}
+
+const DISPLAY_UNIT_MAP: Record<string, string> = {
+  "g/dl": "g/dL",
+  "g/l": "g/L",
+  "mmol/l": "mmol/L",
+  "mg/dl": "mg/dL",
+  "µmol/l": "µmol/L",
+  "umol/l": "µmol/L",
+  "µg/l": "µg/L",
+  "ug/l": "µg/L",
+  "ng/ml": "ng/mL",
+  "pmol/l": "pmol/L",
+  "pg/ml": "pg/mL",
+  "meq/l": "mEq/L",
+  "u/l": "U/L",
+  fl: "fL",
+  "10^3/ul": "10^3/µL",
+  "10^3/µl": "10^3/µL",
+  "10^6/ul": "10^6/µL",
+  "10^6/µl": "10^6/µL",
+  "%": "%",
+}
+
+export function formatDisplayUnit(unit: string | null | undefined): string {
+  const trimmed = (unit ?? "").trim()
+  if (!trimmed) return ""
+  const key = normaliseUnit(trimmed)
+  return DISPLAY_UNIT_MAP[key] ?? trimmed
+}
+
+export type ReferenceStatus = "tinggi" | "rendah" | "normal" | "tiada"
+
+export function evaluateReferenceStatus(
+  value: number | null,
+  refText: string | null | undefined,
+  abnormalFlag: string | null | undefined,
+): ReferenceStatus {
+  const flag = (abnormalFlag ?? "").trim()
+  if (/^(h|high|tinggi|\+)$/i.test(flag)) return "tinggi"
+  if (/^(l|low|rendah|-)$/i.test(flag)) return "rendah"
+
+  if (value == null || !Number.isFinite(value)) return "tiada"
+  const ref = (refText ?? "").trim()
+  if (!ref) return "tiada"
+
+  const rangeMatch = ref.match(/(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)/)
+  if (rangeMatch) {
+    const low = parseNumber(rangeMatch[1])
+    const high = parseNumber(rangeMatch[2])
+    if (low != null && high != null && low <= high) {
+      if (value < low) return "rendah"
+      if (value > high) return "tinggi"
+      return "normal"
+    }
+  }
+
+  const upperMatch = ref.match(/(<=|≤|<)\s*(\d+(?:[.,]\d+)?)/)
+  if (upperMatch) {
+    const bound = parseNumber(upperMatch[2])
+    if (bound != null) {
+      const op = upperMatch[1]
+      if (op === "<" ? value >= bound : value > bound) return "tinggi"
+      return "normal"
+    }
+  }
+
+  const lowerMatch = ref.match(/(>=|≥|>)\s*(\d+(?:[.,]\d+)?)/)
+  if (lowerMatch) {
+    const bound = parseNumber(lowerMatch[2])
+    if (bound != null) {
+      const op = lowerMatch[1]
+      if (op === ">" ? value <= bound : value < bound) return "rendah"
+      return "normal"
+    }
+  }
+
+  return "tiada"
+}
+
+export function qualitativeSnippetValue(snippet: string | null | undefined): string | null {
+  const raw = (snippet ?? "").trim()
+  if (!raw) return null
+  const withoutParens = raw.replace(/\([^)]*\)/g, " ")
+  const qualitative = withoutParens.match(
+    /\b(non[- ]?reactive|reactive|not detected|detected|negative|positive|normal)\b/i,
+  )
+  if (qualitative) {
+    return qualitative[1]
+      .replace(/\s+/g, " ")
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+  }
+  const inequality = withoutParens.match(/(<=|>=|<|>|≤|≥)\s*[-+]?\d+(?:[.,]\d+)?/)
+  if (inequality) {
+    return inequality[0].replace(/\s+/g, "")
+  }
+  return null
 }
 
 export function normaliseLabUnit(unit: string) {

@@ -138,3 +138,84 @@ test("ekstraksi memerlukan OPENROUTER_API_KEY apabila tiada kunci ditetapkan", a
     else process.env.OPENROUTER_API_KEY = oldKey
   }
 })
+
+test("ujian bukan teras mengekalkan nilai nombor dan parameter berkelayakan dipisahkan", () => {
+  const mapped = observationsFromGemini({
+    sampleDate: "2026-10-01",
+    dateUncertain: false,
+    results: [
+      {
+        name: "Platelet",
+        valueText: "194",
+        unit: "10^3/uL",
+        referenceRange: "(150 - 450)",
+        abnormalFlag: null,
+        visibleText: "Platelet | 194 | 10^3/uL (150 - 450)",
+        uncertain: false,
+        page: 1,
+      },
+      {
+        name: "Glucose",
+        valueText: "5.6",
+        unit: "mmol/L",
+        referenceRange: "(3.9 - 6.0)",
+        abnormalFlag: null,
+        visibleText: "Glucose | 5.6 | mmol/L | (3.9 - 6.0)",
+        uncertain: false,
+        page: 2,
+      },
+      {
+        name: "Haematocrit (PCV)",
+        valueText: "34",
+        unit: "%",
+        referenceRange: "(40 - 54)",
+        abnormalFlag: "L",
+        visibleText: "Haematocrit (PCV) | L 34 | % (40 - 54)",
+        uncertain: false,
+        page: 1,
+      },
+      {
+        name: "Post Urea",
+        valueText: "6.2",
+        unit: "mmol/L",
+        referenceRange: "(2.8 - 8.1)",
+        abnormalFlag: null,
+        visibleText: "Post Urea | 6.2 | mmol/L | (2.8 - 8.1)",
+        uncertain: false,
+        page: 2,
+      },
+      {
+        name: "Corrected Calcium",
+        valueText: "2.12",
+        unit: "mmol/L",
+        referenceRange: null,
+        abnormalFlag: null,
+        visibleText: "Corrected Calcium | 2.12 | mmol/L",
+        uncertain: false,
+        page: 2,
+      },
+    ],
+  })
+
+  const platelet = mapped.report.observations.find((item) => item.originalName === "Platelet")
+  assert.equal(platelet?.value, 194)
+  assert.equal(platelet?.uncertain, false)
+  assert.equal(platelet?.standardKey, null)
+
+  const glucose = mapped.report.observations.find((item) => item.originalName === "Glucose")
+  assert.equal(glucose?.value, 5.6)
+  assert.equal(glucose?.uncertain, false)
+
+  const pcv = mapped.report.observations.find((item) => item.originalName === "Haematocrit (PCV)")
+  assert.equal(pcv?.value, 34)
+  assert.equal(pcv?.abnormalFlag, "L")
+  assert.equal(pcv?.uncertain, false)
+
+  const postUrea = mapped.report.observations.find((item) => item.originalName === "Post Urea")
+  assert.equal(postUrea?.standardKey, "ureaPost")
+  assert.equal(postUrea?.value, 6.2)
+
+  const corrCa = mapped.report.observations.find((item) => item.originalName === "Corrected Calcium")
+  assert.equal(corrCa?.standardKey, "calcium")
+  assert.equal(corrCa?.value, 2.12)
+})

@@ -208,6 +208,8 @@ export function applyConfirmation(
     originalName: string
     acceptUnclear: boolean
     updatedAt: string
+    refText?: string | null
+    abnormalFlag?: string | null
   },
 ): { row: LabObservation } | { error: string } {
   if (!input.takenOn) return { error: "Tarikh ujian perlu diisi sebelum pengesahan." }
@@ -223,6 +225,8 @@ export function applyConfirmation(
       takenOn: input.takenOn,
       standardKey: input.standardKey,
       originalName: input.originalName.trim(),
+      refText: input.refText === undefined ? row.refText : input.refText?.trim() || null,
+      abnormalFlag: input.abnormalFlag === undefined ? row.abnormalFlag : input.abnormalFlag?.trim() || null,
       uncertain: false,
       status: "disahkan",
       source: row.source === "ekstrak" ? "ekstrak" : "pesakit",
@@ -574,6 +578,55 @@ export async function openLabDocument(document: LabDocument, source: DataSource 
   return null
 }
 
+export function autoConfirmExtracted(
+  draft: { document: LabDocument; observations: LabObservation[] },
+  fallbackDate: string,
+) {
+  const effectiveDate = draft.document.reportDate || fallbackDate
+  const nowIso = new Date().toISOString()
+  let confirmedCount = 0
+
+  const observations: LabObservation[] = draft.observations.map((row) => {
+    const takenOn = row.takenOn || effectiveDate
+    const canAutoConfirm =
+      row.value != null &&
+      Number.isFinite(row.value) &&
+      Boolean(row.unit?.trim()) &&
+      (!row.uncertain || !draft.document.reportDate)
+    if (canAutoConfirm) {
+      confirmedCount += 1
+      return {
+        ...row,
+        takenOn,
+        status: "disahkan",
+        uncertain: false,
+        updatedAt: nowIso,
+      }
+    }
+    return {
+      ...row,
+      takenOn,
+    }
+  })
+
+  const allNumericConfirmed =
+    confirmedCount > 0 &&
+    observations.every((row) => row.status === "disahkan" || row.value == null)
+
+  const document: LabDocument = {
+    ...draft.document,
+    reviewStatus: allNumericConfirmed ? "disahkan" : draft.document.reviewStatus,
+    note:
+      confirmedCount > 0
+        ? draft.document.reportDate
+          ? `${confirmedCount} bacaan darah berjaya diekstrak dan dimasukkan ke dalam jadual.`
+          : `${confirmedCount} bacaan dimasukkan ke jadual (tarikh laporan diset kepada ${fallbackDate} — klik pensil jika perlu ubah).`
+        : draft.document.note,
+  }
+
+  return { document, observations, confirmedCount }
+}
+
 export const BLOOD_RECORD_FIELDS = [
   { key: "hemoglobin", field: "hemoglobin", unit: "g/dl" },
   { key: "potassium", field: "potassium", unit: "mmol/l" },
@@ -582,4 +635,7 @@ export const BLOOD_RECORD_FIELDS = [
   { key: "sodium", field: "sodium", unit: "mmol/l" },
   { key: "albumin", field: "albumin", unit: "g/l" },
   { key: "creatinine", field: "creatinine", unit: "µmol/l" },
+  { key: "ureaPre", field: "ureaPre", unit: "mmol/l" },
+  { key: "ureaPost", field: "ureaPost", unit: "mmol/l" },
+  { key: "urea", field: "ureaPre", unit: "mmol/l" },
 ] as const

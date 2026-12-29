@@ -158,14 +158,37 @@ export function observationsFromGemini(payload: GeminiPayload): { report: Parsed
       unit != null &&
       catalogue != null &&
       catalogue.units.some((allowed) => normaliseLabUnit(allowed) === unit)
-    const certain = Boolean(item.valueText) && numbers.length === 1 && unitAllowed && Boolean(catalogue) && !bounded && !item.uncertain
+    const catalogueCertain =
+      Boolean(item.valueText) &&
+      numbers.length === 1 &&
+      unitAllowed &&
+      !bounded &&
+      !item.uncertain
+    const generalCertain =
+      Boolean(item.valueText) &&
+      numbers.length === 1 &&
+      unit != null &&
+      !bounded &&
+      !item.uncertain
+    const certain = catalogue ? catalogueCertain : generalCertain
+    const hasQualifier = /\b(post|pasca|selepas|pre|pra|sebelum|corrected|terlaras|ionised|ionized|fasting|random)\b/i.test(item.name)
+    const isPostUrea = catalogue?.key === "urea" && /\b(post|pasca|selepas)\b/i.test(item.name)
+    const isPreUrea = catalogue?.key === "urea" && /\b(pre|pra|sebelum)\b/i.test(item.name)
+    const resolvedKey = certain && catalogue
+      ? isPostUrea
+        ? "ureaPost"
+        : isPreUrea
+          ? "ureaPre"
+          : catalogue.key
+      : null
+    const resolvedName = catalogue && certain && !hasQualifier ? catalogue.label : item.name
     const snippet = item.page ? `Halaman ${item.page}: ${item.visibleText}` : item.visibleText
     observations.push({
-      originalName: catalogue && certain ? catalogue.label : item.name,
-      standardKey: certain && catalogue ? catalogue.key : null,
+      originalName: resolvedName,
+      standardKey: resolvedKey,
       value: certain ? numbers[0] : null,
       unit,
-      refText: item.referenceRange && item.visibleText.includes(item.referenceRange) ? item.referenceRange : null,
+      refText: item.referenceRange && compact(item.visibleText).includes(compact(item.referenceRange)) ? item.referenceRange : null,
       abnormalFlag: certain ? item.abnormalFlag : null,
       uncertain: !certain,
       snippet,
