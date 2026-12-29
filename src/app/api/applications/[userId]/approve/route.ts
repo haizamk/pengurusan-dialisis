@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { NextResponse } from "next/server"
+import { normalizeDialysisSchedule } from "@/lib/schedule"
 import { requireSuperAdmin } from "@/lib/server/auth"
 import { withTransaction } from "@/lib/server/db"
 
@@ -29,6 +30,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/application
       // SECURITY: Always generate a brand-new UUID rather than trusting any pre-populated patient_id.
       const newPatientId = randomUUID()
       const mrn = `PPD-${newPatientId.slice(0, 8).toUpperCase()}`
+      const schedule = normalizeDialysisSchedule(String(acc.schedule ?? ""))
       await client.query(
         `insert into public.patients (
           id, full_name, mrn, sex, date_of_birth, phone, centre_id, dry_weight_kg,
@@ -45,14 +47,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/application
           Number(acc.dry_weight_kg),
           String(acc.access_type),
           String(acc.access_site ?? ""),
-          String(acc.schedule ?? ""),
+          schedule,
           String(acc.diagnosis ?? ""),
           "Didaftarkan sendiri dan diluluskan super admin.",
         ],
       )
       await client.query(
-        "update public.accounts set status = 'lulus', patient_id = $2 where user_id = $1",
-        [userId, newPatientId],
+        "update public.accounts set status = 'lulus', patient_id = $2, schedule = $3 where user_id = $1",
+        [userId, newPatientId, schedule],
       )
       await client.query(
         "insert into public.admin_audits (actor_id, action, target_user) values ($1, 'lulus', $2)",

@@ -95,22 +95,33 @@ export function mapPatient(row: Record<string, unknown>): Patient {
 }
 
 export function mapSession(row: Record<string, unknown>): DialysisSession {
+  const postWeightKg = row.post_weight_kg == null ? null : Number(row.post_weight_kg)
+  const rawStatus = row.status === "in_progress" || row.status === "completed" ? row.status : null
+  const status = rawStatus ?? (postWeightKg == null ? "in_progress" : "completed")
   return {
     id: String(row.id),
     patientId: String(row.patient_id),
     centreId: String(row.centre_id),
     sessionDate: isoDateOnly(row.session_date),
+    status,
     arrivalWeightKg: Number(row.arrival_weight_kg),
-    postWeightKg: row.post_weight_kg == null ? null : Number(row.post_weight_kg),
+    postWeightKg,
     dryWeightKg: Number(row.dry_weight_kg),
     durationMin: Number(row.duration_min),
     systolicPre: row.systolic_pre == null ? null : Number(row.systolic_pre),
     diastolicPre: row.diastolic_pre == null ? null : Number(row.diastolic_pre),
     systolicPost: row.systolic_post == null ? null : Number(row.systolic_post),
     diastolicPost: row.diastolic_post == null ? null : Number(row.diastolic_post),
+    pulsePre: row.pulse_pre == null ? null : Number(row.pulse_pre),
+    pulsePost: row.pulse_post == null ? null : Number(row.pulse_post),
+    accessCheckPre: String(row.access_check_pre ?? ""),
+    accessCheckPost: String(row.access_check_post ?? ""),
+    preSymptoms: String(row.pre_symptoms ?? ""),
+    interventions: String(row.interventions ?? ""),
     notes: String(row.notes ?? ""),
     createdAt: isoTimestamp(row.created_at),
     sessionTime: row.session_time ? String(row.session_time) : null,
+    endTime: row.end_time ? String(row.end_time) : null,
     prescribedDurationMin: row.prescribed_duration_min == null ? null : Number(row.prescribed_duration_min),
     machineUfMl: row.machine_uf_ml == null ? null : Number(row.machine_uf_ml),
     ufTargetL: row.uf_target_l == null ? null : Number(row.uf_target_l),

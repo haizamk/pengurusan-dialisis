@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { generatePassword } from "@/lib/auth-client"
 import { listCentres } from "@/lib/db"
+import { DEFAULT_DIALYSIS_SCHEDULE, DIALYSIS_SCHEDULES } from "@/lib/schedule"
 import { useStore } from "@/lib/store"
 import type { AccessType, Centre, Sex } from "@/lib/types"
 
@@ -201,7 +202,7 @@ function PatientRegister({
   const [dryWeight, setDryWeight] = useState("")
   const [accessType, setAccessType] = useState<AccessType>("fistula")
   const [accessSite, setAccessSite] = useState("")
-  const [schedule, setSchedule] = useState("")
+  const [schedule, setSchedule] = useState<string>(DEFAULT_DIALYSIS_SCHEDULE)
   const [diagnosis, setDiagnosis] = useState("")
 
   return (
@@ -296,9 +297,30 @@ function PatientRegister({
       <Field label="Lokasi tapak" id="lokasi">
         <Input id="lokasi" className={LIGHT_INPUT} placeholder="Contoh: lengan kiri" value={accessSite} onChange={(event) => setAccessSite(event.target.value)} />
       </Field>
-      <Field label="Jadual dialisis" id="jadual">
-        <Input id="jadual" className={LIGHT_INPUT} placeholder="Contoh: Isnin, Rabu, Jumaat" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
-      </Field>
+      <div className="grid gap-2">
+        <span className="text-sm font-medium text-slate-900">Jadual dialisis tetap</span>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {DIALYSIS_SCHEDULES.map((option) => {
+            const active = schedule === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSchedule(option.value)}
+                className={`rounded-xl border px-3 py-3 text-left transition ${
+                  active
+                    ? "border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600/30"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-teal-400"
+                }`}
+              >
+                <span className="block text-sm font-semibold">{option.shortLabel}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{option.subtitle}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
       <Field label="Diagnosis" id="diagnosis">
         <Input id="diagnosis" className={LIGHT_INPUT} value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} />
       </Field>

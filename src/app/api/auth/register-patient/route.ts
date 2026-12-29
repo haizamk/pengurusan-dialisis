@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { normalizeDialysisSchedule } from "@/lib/schedule"
 import { createSession, hashPassword, isValidIsoDate, setSessionCookie } from "@/lib/server/auth"
 import { isDatabaseConfigured, mapAccount, withTransaction } from "@/lib/server/db"
 import { checkRateLimit, clientIpFromRequest } from "@/lib/server/rate-limit"
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
       ? body.accessType
       : null
   const accessSite = typeof body.accessSite === "string" ? body.accessSite.trim().slice(0, 120) : ""
-  const schedule = typeof body.schedule === "string" ? body.schedule.trim().slice(0, 160) : ""
+  const schedule = normalizeDialysisSchedule(typeof body.schedule === "string" ? body.schedule : "")
   const diagnosis = typeof body.diagnosis === "string" ? body.diagnosis.trim().slice(0, 240) : ""
 
   if (!fullName) return NextResponse.json({ error: "Nama penuh diperlukan." }, { status: 400 })

@@ -17,6 +17,11 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { createUuid } from "@/lib/client-crypto"
 import { ACCESS_LABEL } from "@/lib/format"
+import {
+  DEFAULT_DIALYSIS_SCHEDULE,
+  DIALYSIS_SCHEDULES,
+  normalizeDialysisSchedule,
+} from "@/lib/schedule"
 import { useStore } from "@/lib/store"
 import type { AccessType, Patient, Sex } from "@/lib/types"
 
@@ -46,7 +51,7 @@ const empty: Draft = {
   dryWeightKg: "",
   accessType: "fistula",
   accessSite: "",
-  schedule: "Isnin, Rabu, Jumaat",
+  schedule: DEFAULT_DIALYSIS_SCHEDULE,
   diagnosis: "",
   notes: "",
   active: true,
@@ -63,7 +68,7 @@ function fromPatient(patient: Patient): Draft {
     dryWeightKg: String(patient.dryWeightKg),
     accessType: patient.accessType,
     accessSite: patient.accessSite,
-    schedule: patient.schedule,
+    schedule: normalizeDialysisSchedule(patient.schedule),
     diagnosis: patient.diagnosis,
     notes: patient.notes,
     active: patient.active,
@@ -218,17 +223,17 @@ export function PatientDialog({
             <Field label="Lokasi akses">
               <Input className="h-11" value={draft.accessSite} placeholder="Contoh: lengan kiri" onChange={(event) => set("accessSite", event.target.value)} />
             </Field>
-            <Field label="Jadual">
-              <Input className="h-11" value={draft.schedule} onChange={(event) => set("schedule", event.target.value)} />
+            <Field label="Jadual dialisis tetap">
+              <ChoiceSelect
+                value={draft.schedule}
+                onChange={(value) => set("schedule", value)}
+                placeholder="Pilih jadual dialisis"
+                options={DIALYSIS_SCHEDULES.map((item) => ({
+                  value: item.value,
+                  label: item.value,
+                }))}
+              />
             </Field>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => set("schedule", "Isnin, Rabu, Jumaat")}>
-              Isnin / Rabu / Jumaat
-            </Button>
-            <Button type="button" variant="outline" onClick={() => set("schedule", "Selasa, Khamis, Sabtu")}>
-              Selasa / Khamis / Sabtu
-            </Button>
           </div>
           <Field label="Diagnosis">
             <Input className="h-11" value={draft.diagnosis} onChange={(event) => set("diagnosis", event.target.value)} />

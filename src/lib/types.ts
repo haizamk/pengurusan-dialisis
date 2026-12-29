@@ -65,11 +65,14 @@ export type Patient = {
   active: boolean
 }
 
+export type SessionStatus = "in_progress" | "completed"
+
 export type DialysisSession = {
   id: string
   patientId: string
   centreId: string
   sessionDate: string
+  status?: SessionStatus
   arrivalWeightKg: number
   postWeightKg: number | null
   dryWeightKg: number
@@ -78,9 +81,16 @@ export type DialysisSession = {
   diastolicPre: number | null
   systolicPost: number | null
   diastolicPost: number | null
+  pulsePre?: number | null
+  pulsePost?: number | null
+  accessCheckPre?: string
+  accessCheckPost?: string
+  preSymptoms?: string
+  interventions?: string
   notes: string
   createdAt: string
   sessionTime?: string | null
+  endTime?: string | null
   prescribedDurationMin?: number | null
   machineUfMl?: number | null
   ufTargetL?: number | null

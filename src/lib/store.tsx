@@ -221,8 +221,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             }
           },
         ),
-      savePatient: (patient, mode) =>
-        run(
+      savePatient: async (patient, mode) => {
+        await run(
           () => persistPatient(patient, mode),
           (current, saved) => {
             const record = saved ?? patient
@@ -234,7 +234,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                   : current.patients.map((item) => (item.id === record.id ? record : item)),
             }
           },
-        ),
+        )
+        setProfile((current) =>
+          current && current.patientId === patient.id
+            ? { ...current, dryWeightKg: patient.dryWeightKg, schedule: patient.schedule }
+            : current,
+        )
+      },
       removePatient: (id) =>
         run(
           async () => {

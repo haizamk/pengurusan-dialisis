@@ -36,6 +36,12 @@ export function parseSessionPayload(body: Record<string, unknown>) {
     return { error: "Nilai tekanan darah berada di luar julat yang sah." }
   }
 
+  const pulsePre = optFinite(body.pulsePre, 30, 220)
+  const pulsePost = optFinite(body.pulsePost, 30, 220)
+  if (pulsePre === "invalid" || pulsePost === "invalid") {
+    return { error: "Nilai nadi perlu antara 30 dan 220 bpm." }
+  }
+
   const prescribedDurationMin = optFinite(body.prescribedDurationMin, 60, 480)
   if (prescribedDurationMin === "invalid") {
     return { error: "Tempoh ditetapkan perlu antara 60 dan 480 minit." }
@@ -50,6 +56,15 @@ export function parseSessionPayload(body: Record<string, unknown>) {
   const sessionTime = typeof body.sessionTime === "string" && body.sessionTime.trim()
     ? body.sessionTime.trim().slice(0, 16)
     : null
+  const endTime = typeof body.endTime === "string" && body.endTime.trim()
+    ? body.endTime.trim().slice(0, 16)
+    : null
+  const rawStatus = body.status === "in_progress" || body.status === "completed" ? body.status : null
+  const status: "in_progress" | "completed" = rawStatus ?? (postWeightKg != null ? "completed" : "in_progress")
+  const accessCheckPre = typeof body.accessCheckPre === "string" ? body.accessCheckPre.trim().slice(0, 200) : ""
+  const accessCheckPost = typeof body.accessCheckPost === "string" ? body.accessCheckPost.trim().slice(0, 200) : ""
+  const preSymptoms = typeof body.preSymptoms === "string" ? body.preSymptoms.trim().slice(0, 1000) : ""
+  const interventions = typeof body.interventions === "string" ? body.interventions.trim().slice(0, 1000) : ""
   const symptoms = typeof body.symptoms === "string" ? body.symptoms.trim().slice(0, 1000) : ""
   const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 2000) : ""
 
@@ -57,6 +72,7 @@ export function parseSessionPayload(body: Record<string, unknown>) {
     data: {
       centreId,
       sessionDate,
+      status,
       arrivalWeightKg,
       postWeightKg: postWeightKg as number | null,
       dryWeightKg,
@@ -65,8 +81,15 @@ export function parseSessionPayload(body: Record<string, unknown>) {
       diastolicPre: diastolicPre == null ? null : Math.round(diastolicPre as number),
       systolicPost: systolicPost == null ? null : Math.round(systolicPost as number),
       diastolicPost: diastolicPost == null ? null : Math.round(diastolicPost as number),
+      pulsePre: pulsePre == null ? null : Math.round(pulsePre as number),
+      pulsePost: pulsePost == null ? null : Math.round(pulsePost as number),
+      accessCheckPre,
+      accessCheckPost,
+      preSymptoms,
+      interventions,
       notes,
       sessionTime,
+      endTime,
       prescribedDurationMin: prescribedDurationMin == null ? null : Math.round(prescribedDurationMin as number),
       machineUfMl: machineUfMl as number | null,
       ufTargetL: ufTargetL as number | null,

@@ -99,9 +99,9 @@ export async function persistPatient(patient: Patient, mode: "insert" | "update"
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
-    body: JSON.stringify({ dryWeightKg: patient.dryWeightKg }),
+    body: JSON.stringify({ dryWeightKg: patient.dryWeightKg, schedule: patient.schedule }),
   })
-  if (!response.ok) throw new Error(await apiError(response, "Gagal mengemas kini berat kering pesakit."))
+  if (!response.ok) throw new Error(await apiError(response, "Gagal mengemas kini profil pesakit."))
   const body = (await response.json()) as { patient: Patient }
   return body.patient
 }

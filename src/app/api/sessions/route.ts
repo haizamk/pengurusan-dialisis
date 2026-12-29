@@ -30,18 +30,21 @@ export async function POST(request: Request) {
   try {
     const inserted = await query(
       `insert into public.dialysis_sessions (
-        id, patient_id, centre_id, session_date, arrival_weight_kg, post_weight_kg,
+        id, patient_id, centre_id, session_date, status, arrival_weight_kg, post_weight_kg,
         dry_weight_kg, duration_min, systolic_pre, diastolic_pre, systolic_post, diastolic_post,
-        notes, session_time, prescribed_duration_min, machine_uf_ml, uf_target_l, symptoms, updated_at
+        pulse_pre, pulse_post, access_check_pre, access_check_post, pre_symptoms, interventions,
+        notes, session_time, end_time, prescribed_duration_min, machine_uf_ml, uf_target_l, symptoms, updated_at
       ) values (
-        $1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17, $18, now()
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13,
+        $14, $15, $16, $17, $18, $19,
+        $20, $21, $22, $23, $24, $25, $26, now()
       ) returning *`,
       [
-        id, auth.patientId, s.centreId, s.sessionDate, s.arrivalWeightKg, s.postWeightKg,
+        id, auth.patientId, s.centreId, s.sessionDate, s.status, s.arrivalWeightKg, s.postWeightKg,
         s.dryWeightKg, s.durationMin, s.systolicPre, s.diastolicPre, s.systolicPost, s.diastolicPost,
-        s.notes, s.sessionTime, s.prescribedDurationMin, s.machineUfMl, s.ufTargetL, s.symptoms,
+        s.pulsePre, s.pulsePost, s.accessCheckPre, s.accessCheckPost, s.preSymptoms, s.interventions,
+        s.notes, s.sessionTime, s.endTime, s.prescribedDurationMin, s.machineUfMl, s.ufTargetL, s.symptoms,
       ],
     )
     return NextResponse.json({ session: mapSession(inserted.rows[0]) }, { status: 201 })
