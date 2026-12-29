@@ -1,3 +1,4 @@
+import { cleanParameterDisplayName, lookupLabParameterInfo } from "@/lib/lab-glossary"
 import { normaliseLabUnit, type ParsedObservation } from "@/lib/lab-parse"
 
 export const ANALYSIS_VERSION = "peraturan-darah-v1"
@@ -50,6 +51,7 @@ const EXPLANATIONS: Record<string, string> = {
   potassium: "Kalium ialah elektrolit. Keputusannya boleh mempengaruhi perbincangan tentang pilihan makanan, tetapi tidak menetapkan had yang sama untuk setiap pesakit.",
   phosphate: "Fosfat dipantau kerana buah pinggang yang tidak berfungsi mengekalkan fosfat. Label makanan berproses mungkin mengandungi bahan tambahan fosfat.",
   calcium: "Kalsium dipantau bersama fosfat dan hormon paratiroid. Satu bacaan tidak menentukan dos ubat.",
+  corrected_calcium: "Kalsium terlaras (Corrected Calcium) mengambil kira paras albumin darah. Ia dipantau bersama fosfat dan hormon paratiroid.",
   albumin: "Albumin ialah protein darah. Satu keputusan bukan ukuran muktamad status pemakanan.",
   urea: "Urea mencerminkan sisa nitrogen. Bacaan pra dan pasca dialisis tidak boleh digabung dengan satu bacaan urea yang kaedahnya tidak dinyatakan.",
   creatinine: "Kreatinin biasanya tinggi pada pesakit dialisis. Trend hanya boleh dibanding jika unit dan kaedah sama.",
@@ -60,40 +62,124 @@ const EXPLANATIONS: Record<string, string> = {
   sodium: "Natrium ialah elektrolit. Keputusannya tidak secara automatik menetapkan had cecair.",
 }
 
+const CHART_ORDER = [
+  "hemoglobin",
+  "potassium",
+  "phosphate",
+  "calcium",
+  "corrected_calcium",
+  "sodium",
+  "albumin",
+  "urea",
+  "ureaPost",
+  "urr",
+  "creatinine",
+  "ferritin",
+  "tsat",
+  "pth",
+  "bicarbonate",
+]
+
+const CHART_ORDER_INDEX = new Map<string, number>(
+  CHART_ORDER.map((key, idx) => [key, idx]),
+)
+
 function finite(value: number) {
   return Number.isFinite(value)
 }
 
-export function parameterSeries(results: ConfirmedResult[]) {
-  const groups = new Map<string, ConfirmedResult[]>()
-  for (const result of results) {
-    if (!result.standardKey || !finite(result.value) || !result.unit || !result.takenOn) continue
-    const key = `${result.standardKey}|${result.unit}`
-    groups.set(key, [...(groups.get(key) ?? []), result])
+function isValidConfirmed(result: ConfirmedResult) {
+  return Boolean(
+    result.standardKey &&
+      finite(result.value) &&
+      result.unit?.trim() &&
+      result.takenOn?.trim(),
+  )
+}
+
+function canonicalizeConfirmed(result: ConfirmedResult): ConfirmedResult {
+  const cleanLabel = cleanParameterDisplayName(result.label || result.standardKey)
+  const rawKey =
+    result.standardKey && !result.standardKey.startsWith("nama:")
+      ? result.standardKey
+      : null
+  const info = lookupLabParameterInfo(cleanLabel, rawKey)
+  const canonicalKey =
+    info.id !== "custom"
+      ? info.id
+      : `nama:${cleanLabel.toLowerCase().replace(/\s+/g, " ")}`
+  return {
+    ...result,
+    standardKey: canonicalKey,
+    label: cleanLabel,
+    unit: normaliseLabUnit(result.unit),
   }
-  return [...groups.entries()].map(([key, points]) => {
-    const sorted = [...points].sort((a, b) => a.takenOn.localeCompare(b.takenOn) || a.value - b.value)
-    const [standardKey, unit] = key.split("|")
-    const latest = sorted[sorted.length - 1]
-    const previous = sorted.length > 1 ? sorted[sorted.length - 2] : null
-    return {
-      key: standardKey,
-      label: latest.label,
-      unit,
-      explanation: EXPLANATIONS[standardKey] ?? "Parameter ini disimpan seperti yang direkodkan.",
-      question: `Bincang ${latest.label} ${latest.value} ${latest.unit} pada ${latest.takenOn} dengan pasukan dialisis anda. Aplikasi tidak menetapkan rawatan.`,
-      latest,
-      previous,
-      change: previous ? Math.round((latest.value - previous.value) * 100) / 100 : null,
-      points: sorted,
-    } satisfies ParameterReading
-  })
+}
+
+function confirmedQualityScore(item: ConfirmedResult): number {
+  let score = 0
+  if (item.source === "disahkan") score += 20
+  if (item.documentId) score += 10
+  if (item.refText?.trim()) score += 5
+  return score
+}
+
+function deduplicateConfirmed(results: ConfirmedResult[]): ConfirmedResult[] {
+  const map = new Map<string, ConfirmedResult>()
+  for (const result of results) {
+    if (!isValidConfirmed(result)) continue
+    const norm = canonicalizeConfirmed(result)
+    const key = `${norm.standardKey}\0${norm.unit}\0${norm.takenOn}`
+    const existing = map.get(key)
+    if (!existing || confirmedQualityScore(norm) >= confirmedQualityScore(existing)) {
+      map.set(key, norm)
+    }
+  }
+  return [...map.values()]
+}
+
+export function parameterSeries(results: ConfirmedResult[]) {
+  const clean = deduplicateConfirmed(results)
+  const groups = new Map<string, { standardKey: string; unit: string; points: ConfirmedResult[] }>()
+  for (const result of clean) {
+    const key = `${result.standardKey}\0${result.unit}`
+    const existing = groups.get(key)
+    if (existing) {
+      existing.points.push(result)
+    } else {
+      groups.set(key, { standardKey: result.standardKey, unit: result.unit, points: [result] })
+    }
+  }
+  return [...groups.values()]
+    .map(({ standardKey, unit, points }) => {
+      const sorted = [...points].sort((a, b) => a.takenOn.localeCompare(b.takenOn) || a.value - b.value)
+      const latest = sorted[sorted.length - 1]
+      const previous = sorted.length > 1 ? sorted[sorted.length - 2] : null
+      return {
+        key: standardKey,
+        label: latest.label,
+        unit,
+        explanation: EXPLANATIONS[standardKey] ?? "Parameter ini disimpan seperti yang direkodkan.",
+        question: `Bincang ${latest.label} ${latest.value} ${latest.unit} pada ${latest.takenOn} dengan pasukan dialisis anda. Aplikasi tidak menetapkan rawatan.`,
+        latest,
+        previous,
+        change: previous ? Math.round((latest.value - previous.value) * 100) / 100 : null,
+        points: sorted,
+      } satisfies ParameterReading
+    })
+    .sort((a, b) => {
+      const aIdx = CHART_ORDER_INDEX.get(a.key) ?? 999
+      const bIdx = CHART_ORDER_INDEX.get(b.key) ?? 999
+      if (aIdx !== bIdx) return aIdx - bIdx
+      return a.label.localeCompare(b.label)
+    })
 }
 
 export function safetyMessages(results: ConfirmedResult[]) {
+  const clean = deduplicateConfirmed(results)
   const messages: string[] = []
   const latest = (key: string, unit: string) =>
-    results
+    clean
       .filter((item) => item.standardKey === key && item.unit.toLowerCase() === unit)
       .sort((a, b) => a.takenOn.localeCompare(b.takenOn))
       .at(-1)
@@ -207,7 +293,7 @@ export function filterByRange<T extends { takenOn: string }>(points: T[], range:
 export function observationsToConfirmed(
   rows: Array<ParsedObservation & { takenOn: string; label?: string; source: "disahkan" | "manual"; status: "disahkan" | "perlu_semakan"; documentId?: string | null }>,
 ): ConfirmedResult[] {
-  return rows.flatMap((row) => {
+  const mapped = rows.flatMap((row) => {
     if (row.status !== "disahkan" || row.uncertain || row.value == null || row.unit == null || !row.takenOn) return []
     return [{
       standardKey: row.standardKey ?? `nama:${row.originalName}`,
@@ -220,6 +306,7 @@ export function observationsToConfirmed(
       documentId: row.documentId ?? null,
     }]
   })
+  return deduplicateConfirmed(mapped)
 }
 
 const MANUAL_MARKERS: { field: "hemoglobin" | "potassium" | "phosphate" | "calcium" | "sodium" | "albumin" | "ureaPre" | "ureaPost" | "creatinine"; key: string; label: string; unit: string }[] = [
@@ -254,8 +341,32 @@ export function fromBloodRecords(labs: Array<{ takenOn: string; hemoglobin: numb
 }
 
 export function mergeConfirmed(primary: ConfirmedResult[], extra: ConfirmedResult[]) {
-  const seen = new Set(primary.map((item) => `${item.standardKey}|${item.unit}|${item.takenOn}|${item.value}`))
-  return [...primary, ...extra.filter((item) => !seen.has(`${item.standardKey}|${item.unit}|${item.takenOn}|${item.value}`))]
+  const map = new Map<string, ConfirmedResult>()
+  const correctedCalciumSigs = new Set<string>()
+  for (const item of deduplicateConfirmed(primary)) {
+    const key = `${item.standardKey}\0${item.unit}\0${item.takenOn}`
+    map.set(key, item)
+    if (item.standardKey === "corrected_calcium") {
+      correctedCalciumSigs.add(`${item.unit}\0${item.takenOn}\0${item.value}`)
+    }
+  }
+  for (const item of extra) {
+    if (!isValidConfirmed(item)) continue
+    const norm = canonicalizeConfirmed(item)
+    if (
+      norm.source === "manual" &&
+      norm.standardKey === "calcium" &&
+      correctedCalciumSigs.has(`${norm.unit}\0${norm.takenOn}\0${norm.value}`)
+    ) {
+      continue
+    }
+    const key = `${norm.standardKey}\0${norm.unit}\0${norm.takenOn}`
+    const existing = map.get(key)
+    if (!existing || confirmedQualityScore(norm) > confirmedQualityScore(existing)) {
+      map.set(key, norm)
+    }
+  }
+  return [...map.values()]
 }
 
 export function parsePrintedRange(text: string | null) {

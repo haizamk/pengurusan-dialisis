@@ -171,3 +171,171 @@ test("formatDisplayUnit, evaluateReferenceStatus, qualitativeSnippetValue, dan %
   assert.equal(catalogueForName("% Saturation")?.key, "tsat")
   assert.equal(catalogueForName("Iron Saturation")?.key, "tsat")
 })
+
+test("pendua 3x Oktober dan 2x April serta nama dwibahasa | 中文 diruntuhkan ke satu siri dan satu titik setiap tarikh", async () => {
+  const { mergeConfirmed, observationsToConfirmed } = await import("./lab-analysis")
+  const makeObs = (originalName: string, takenOn: string, value: number, unit: string, documentId: string) => ({
+    originalName,
+    standardKey: null,
+    value,
+    unit,
+    refText: "(2.00 - 3.60)",
+    abnormalFlag: null,
+    uncertain: false,
+    snippet: `${originalName} ${value} ${unit}`,
+    takenOn,
+    source: "disahkan" as const,
+    status: "disahkan" as const,
+    documentId,
+  })
+  const extracted = observationsToConfirmed([
+    makeObs("Transferrin", "2026-04-09", 1.99, "g/l", "doc-apr"),
+    makeObs("Transferrin", "2026-04-09", 1.99, "g/l", "doc-apr"),
+    makeObs("Transferrin", "2026-07-09", 1.85, "g/l", "doc-jul"),
+    makeObs("Transferrin | 铁传递蛋白", "2026-10-01", 1.7, "g/l", "doc-oct"),
+    makeObs("Transferrin | 铁传递蛋白", "2026-10-01", 1.7, "g/l", "doc-oct"),
+    makeObs("Transferrin | 铁传递蛋白", "2026-10-01", 1.7, "g/l", "doc-oct"),
+  ])
+  const merged = mergeConfirmed(extracted, [])
+  const series = parameterSeries(merged)
+  assert.equal(series.length, 1)
+  assert.equal(series[0]?.key, "transferrin")
+  assert.equal(series[0]?.label, "Transferrin")
+  assert.equal(series[0]?.unit, "g/l")
+  assert.deepEqual(
+    series[0]?.points.map((point) => ({ takenOn: point.takenOn, value: point.value })),
+    [
+      { takenOn: "2026-04-09", value: 1.99 },
+      { takenOn: "2026-07-09", value: 1.85 },
+      { takenOn: "2026-10-01", value: 1.7 },
+    ],
+  )
+  assert.equal(series[0]?.latest.value, 1.7)
+  assert.equal(series[0]?.latest.takenOn, "2026-10-01")
+  assert.equal(series[0]?.previous?.value, 1.85)
+  assert.equal(series[0]?.previous?.takenOn, "2026-07-09")
+  assert.equal(series[0]?.change, -0.15)
+})
+
+test("ujian tersuai dengan simbol | dalam nama mengekalkan unit sebenar dan tidak digandakan", async () => {
+  const { observationsToConfirmed } = await import("./lab-analysis")
+  const makeCustom = () => ({
+    originalName: "Custom Test XYZ | 测试",
+    standardKey: null,
+    value: 42,
+    unit: "u/l",
+    refText: "(10 - 50)",
+    abnormalFlag: null,
+    uncertain: false,
+    snippet: "Custom Test XYZ 42 U/L",
+    takenOn: "2026-10-01",
+    source: "disahkan" as const,
+    status: "disahkan" as const,
+    documentId: "doc-oct",
+  })
+  const series = parameterSeries(observationsToConfirmed([makeCustom(), makeCustom(), makeCustom()]))
+  assert.equal(series.length, 1)
+  assert.equal(series[0]?.label, "Custom Test XYZ")
+  assert.equal(series[0]?.unit, "u/l")
+  assert.equal(series[0]?.points.length, 1)
+  assert.equal(series[0]?.points[0]?.value, 42)
+})
+
+test("Corrected Calcium diasingkan daripada Kalsium dan ureaPre manual tidak menggandakan Urea", async () => {
+  const { fromBloodRecords, mergeConfirmed, observationsToConfirmed } = await import("./lab-analysis")
+  const extracted = observationsToConfirmed([
+    {
+      originalName: "Corrected Calcium",
+      standardKey: "calcium",
+      value: 1.93,
+      unit: "mmol/l",
+      refText: null,
+      abnormalFlag: null,
+      uncertain: false,
+      snippet: "Corrected Calcium 1.93 mmol/L",
+      takenOn: "2026-04-09",
+      source: "disahkan",
+      status: "disahkan",
+      documentId: "doc-apr",
+    },
+    {
+      originalName: "Corrected Calcium",
+      standardKey: "calcium",
+      value: 2.12,
+      unit: "mmol/l",
+      refText: null,
+      abnormalFlag: null,
+      uncertain: false,
+      snippet: "Corrected Calcium 2.12 mmol/L",
+      takenOn: "2026-10-01",
+      source: "disahkan",
+      status: "disahkan",
+      documentId: "doc-oct",
+    },
+    {
+      originalName: "Kalsium",
+      standardKey: "calcium",
+      value: 2.22,
+      unit: "mmol/l",
+      refText: "(2.15 - 2.50)",
+      abnormalFlag: null,
+      uncertain: false,
+      snippet: "Calcium 2.22 mmol/L",
+      takenOn: "2026-10-01",
+      source: "disahkan",
+      status: "disahkan",
+      documentId: "doc-oct",
+    },
+    {
+      originalName: "Urea",
+      standardKey: "urea",
+      value: 17.4,
+      unit: "mmol/l",
+      refText: "(2.8 - 8.1)",
+      abnormalFlag: "H",
+      uncertain: false,
+      snippet: "Urea 17.4 mmol/L",
+      takenOn: "2026-10-01",
+      source: "disahkan",
+      status: "disahkan",
+      documentId: "doc-oct",
+    },
+  ])
+  const manual = fromBloodRecords([
+    {
+      takenOn: "2026-04-09",
+      hemoglobin: null,
+      potassium: null,
+      phosphate: null,
+      calcium: 1.93,
+      sodium: null,
+      albumin: null,
+      ureaPre: null,
+      ureaPost: null,
+      creatinine: null,
+    },
+    {
+      takenOn: "2026-10-01",
+      hemoglobin: null,
+      potassium: null,
+      phosphate: null,
+      calcium: 2.22,
+      sodium: null,
+      albumin: null,
+      ureaPre: 17.4,
+      ureaPost: null,
+      creatinine: null,
+    },
+  ])
+  const series = parameterSeries(mergeConfirmed(extracted, manual))
+  const corrected = series.find((item) => item.key === "corrected_calcium")
+  const calcium = series.find((item) => item.key === "calcium")
+  const ureaSeries = series.filter((item) => item.key === "urea" || item.key === "ureaPre")
+  assert.deepEqual(corrected?.points.map((p) => p.value), [1.93, 2.12])
+  assert.deepEqual(calcium?.points.map((p) => ({ takenOn: p.takenOn, value: p.value })), [
+    { takenOn: "2026-10-01", value: 2.22 },
+  ])
+  assert.equal(ureaSeries.length, 1)
+  assert.equal(ureaSeries[0]?.key, "urea")
+  assert.deepEqual(ureaSeries[0]?.points.map((p) => p.value), [17.4])
+})

@@ -35,7 +35,6 @@ import {
   fromBloodRecords,
   mergeConfirmed,
   observationsToConfirmed,
-  parameterSeries,
   safetyMessages,
   type ConfirmedResult,
 } from "@/lib/lab-analysis"
@@ -933,7 +932,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         <section>
           <h2 className="font-heading text-2xl">Graf setiap parameter</h2>
           <div className="mt-3">
-            <ParameterCharts series={parameterSeries(confirmed)} onOpen={(documentId) => {
+            <ParameterCharts series={live.parameters} onOpen={(documentId) => {
               const document = data?.documents.find((item) => item.id === documentId)
               if (document) void openDocument(document)
             }} />
