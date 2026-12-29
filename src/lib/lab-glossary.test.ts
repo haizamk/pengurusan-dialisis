@@ -56,3 +56,38 @@ test("lookupLabParameterInfo returns graceful fallback for unknown tests", () =>
   assert.equal(unknown.category, "Ujian Makmal")
   assert.match(unknown.summary, /Vitamin Z Special Test/)
 })
+
+test("dietTipsForParameter returns tailored Malaysian dialysis dietary tips", async () => {
+  const { dietTipsForParameter } = await import("./lab-glossary")
+
+  const kHigh = dietTipsForParameter("Kalium", "potassium", "tinggi")
+  assert.ok(kHigh.length >= 2)
+  assert.match(kHigh.join(" "), /rebus|double-boiling/i)
+
+  const po4High = dietTipsForParameter("Fosfat", "phosphate", "tinggi")
+  assert.ok(po4High.length >= 2)
+  assert.match(po4High.join(" "), /pengikat fosfat|berproses/i)
+
+  const hbLow = dietTipsForParameter("Hemoglobin", "hemoglobin", "rendah")
+  assert.ok(hbLow.length >= 2)
+  assert.match(hbLow.join(" "), /teh atau kopi|zat besi/i)
+
+  const albLow = dietTipsForParameter("Albumin", "albumin", "rendah")
+  assert.ok(albLow.length >= 2)
+  assert.match(albLow.join(" "), /protein|putih telur/i)
+
+  const naLow = dietTipsForParameter("Natrium", "sodium", "rendah")
+  assert.ok(naLow.length >= 2)
+  assert.match(naLow.join(" "), /garam|kicap|IDWG/i)
+
+  const glucoseHigh = dietTipsForParameter("Glucose", null, "tinggi")
+  assert.ok(glucoseHigh.length >= 2)
+  assert.match(glucoseHigh.join(" "), /gula|insulin|karbohidrat/i)
+
+  const hiv = dietTipsForParameter("HIV Ag/Ab | 爱滋病毒检验", null, "tidak_dapat_dipastikan")
+  assert.ok(hiv.length >= 2)
+  assert.match(hiv.join(" "), /bersih|masak sepenuhnya/i)
+
+  const fallback = dietTipsForParameter("Custom Marker XYZ", null, "tiada")
+  assert.ok(fallback.length >= 2)
+})

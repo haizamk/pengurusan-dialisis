@@ -955,3 +955,179 @@ export function lookupLabParameterInfo(
       `Bawa bacaan ${cleanName} ini bersama laporan asal untuk perbincangan semasa lawatan doktor atau jururawat dialisis anda.`,
   }
 }
+
+export type LabDietStatus =
+  | "tinggi"
+  | "rendah"
+  | "normal"
+  | "dalam_julat"
+  | "tiada"
+  | "tidak_dapat_dipastikan"
+
+export function dietTipsForParameter(
+  originalName: string,
+  standardKey?: string | null,
+  status: LabDietStatus = "tiada",
+): string[] {
+  const info = lookupLabParameterInfo(originalName, standardKey)
+  const isHigh = status === "tinggi"
+  const isLow = status === "rendah"
+
+  switch (info.id) {
+    case "potassium":
+      if (isHigh) {
+        return [
+          "Rebus sayur berdaun/ubi dengan air banyak dan buang air rebusan (kaedah double-boiling) sebelum dimasak.",
+          "Hadkan buah tinggi kalium seperti pisang, oren, betik, durian, kurma dan air kelapa; pilih saiz kecil epal, pir atau anggur.",
+          "Elakkan garam gantian berasaskan kalium (salt substitute) dan bincang saiz hidangan bersama pakar diet renal.",
+        ]
+      }
+      if (isLow) {
+        return [
+          "Jangan sekat buah dan sayur secara melampau; dapatkan panduan pakar diet mengenai sumber kalium sederhana yang selamat.",
+          "Pastikan selera makan terjaga dan bincangkan bacaan ini dengan pasukan dialisis sebelum mengubah diet harian.",
+        ]
+      }
+      return [
+        "Kekalkan teknik rebus & buang air untuk sayur berdaun serta kawal saiz hidangan buah tinggi kalium.",
+        "Elakkan garam gantian berasaskan kalium supaya paras kalium kekal stabil antara sesi dialisis.",
+      ]
+
+    case "phosphate":
+      if (isHigh) {
+        return [
+          "Kurangkan makanan berproses dan pengawet fosfat seperti sosej, daging burger, minuman bergas gelap, dan minuman 3-dalam-1.",
+          "Hadkan pengambilan berlebihan susu/keju, ikan bilis, udang kering, organ dalaman dan kacang.",
+          "Ambil ubat pengikat fosfat yang dipreskripsikan tepat bersama waktu makan utama (bukan selepas lama makan).",
+        ]
+      }
+      if (isLow) {
+        return [
+          "Pastikan pengambilan protein berkualiti mencukupi seperti putih telur, ikan segar dan ayam tanpa kulit.",
+          "Bincang dengan doktor atau pakar diet sebelum mengubah dos pengikat fosfat anda.",
+        ]
+      }
+      return [
+        "Semak label makanan berproses untuk bahan tambahan 'phosphate' atau 'phosphoric acid'.",
+        "Ambil pengikat fosfat mengikut arahan doktor bersama hidangan berprotein tinggi.",
+      ]
+
+    case "hemoglobin":
+    case "rcc":
+    case "pcv":
+    case "mcv":
+    case "mch":
+    case "mchc":
+    case "rdw":
+    case "ferritin":
+    case "tsat":
+    case "serum_iron":
+    case "tibc":
+    case "transferrin":
+      if (isHigh) {
+        return [
+          "Elakkan mengambil suplemen zat besi tambahan tanpa arahan doktor dan kekalkan hidangan seimbang.",
+          "Bincangkan trend bacaan darah dan status keradangan/rawatan EPO bersama pasukan dialisis.",
+        ]
+      }
+      return [
+        "Sertakan protein tanpa lemak kaya zat besi yang mesra dialisis seperti ikan segar, ayam atau daging tanpa lemak mengikut kuantiti disyorkan.",
+        "Elakkan minum teh atau kopi pekat sejurus selepas makan kerana ia boleh menghalang penyerapan zat besi.",
+        "Bincang dengan doktor mengenai sokongan zat besi atau EPO yang sesuai dengan bacaan anda.",
+      ]
+
+    case "albumin":
+    case "total_protein":
+    case "globulin":
+      return [
+        "Utamakan protein berkualiti tinggi (HBV) seperti putih telur, ikan segar dan dada ayam tanpa kulit pada setiap hidangan.",
+        "Jika selera makan kurang, makan dalam hidangan kecil tetapi kerap dan bincangkan suplemen protein renal dengan pakar diet.",
+      ]
+
+    case "sodium":
+    case "chloride":
+      return [
+        "Kurangkan garam, kicap, sos tiram, ikan masin, mi segera dan makanan tin untuk mengawal dahaga serta berat cecair (IDWG).",
+        "Gunakan herba dan rempah semula jadi Malaysia seperti halia, serai, bawang putih, daun limau purut dan kunyit untuk menyedapkan masakan.",
+      ]
+
+    case "calcium":
+    case "corrected_calcium":
+    case "alp":
+    case "pth":
+      if (isHigh) {
+        return [
+          "Elakkan suplemen kalsium tambahan di luar preskripsi doktor serta kurangkan susu pekat dan minuman berkrim.",
+          "Bincang bersama doktor untuk menyemak keseimbangan kalsium, fosfat, dan vitamin D aktif.",
+        ]
+      }
+      return [
+        "Kawal makanan tinggi bahan pengawet fosfat kerana fosfat tinggi boleh mengganggu keseimbangan kalsium dan hormon PTH.",
+        "Ambil vitamin D atau ubat kalsium hanya mengikut dos yang ditetapkan doktor nefrologi.",
+      ]
+
+    case "urea":
+    case "ureaPost":
+    case "creatinine":
+    case "urr":
+    case "ktv":
+    case "egfr":
+      return [
+        "Kekalkan pengambilan protein yang mencukupi tanpa menyekatnya secara melampau supaya otot kekal kuat dan elak kekurangan zat.",
+        "Lengkapkan tempoh rawatan dialisis penuh mengikut jadual bagi membantu menyingkirkan sisa urea dengan berkesan.",
+      ]
+
+    case "glucose":
+    case "hba1c":
+      return [
+        "Kawal minuman manis, kuih bergula dan karbohidrat ringkas; agihkan waktu makan secara konsisten sepanjang hari.",
+        "Jika menggunakan insulin atau ubat kencing manis, sediakan snek ringan yang dibenarkan semasa sesi dialisis untuk elak gula jatuh.",
+      ]
+
+    case "uric_acid":
+      return [
+        "Hadkan makanan tinggi purin seperti organ dalaman, sup daging pekat, sardin, ikan bilis dan makanan laut bercangkerang.",
+        "Kurangkan minuman manis tinggi fruktosa dan bincangkan diet harian jika pernah mengalami sakit sendi (gout).",
+      ]
+
+    case "alt":
+    case "ast":
+    case "ggt":
+    case "bilirubin":
+      return [
+        "Kurangkan makanan bergoreng, berlemak tinggi dan minuman bergula bagi meringankan beban kerja hati.",
+        "Elakkan produk herba, jamu atau suplemen tradisional tanpa kebenaran doktor nefrologi anda.",
+      ]
+
+    case "cholesterol":
+    case "ldl":
+    case "hdl":
+    case "triglycerides":
+      return [
+        "Pilih cara masak stim, panggang, rebus atau sup berbanding menggoreng dalam minyak banyak.",
+        "Hadkan santan pekat, kulit ayam, makanan segera dan snek bergoreng untuk menyokong kesihatan jantung.",
+      ]
+
+    case "hiv":
+    case "hbsag":
+    case "hcv":
+    case "wcc":
+    case "neutrophils":
+    case "lymphocytes":
+    case "monocytes":
+    case "eosinophils":
+    case "basophils":
+    case "platelet":
+    case "crp":
+      return [
+        "Amalkan penyediaan makanan yang bersih dan masak sepenuhnya (elakkan makanan mentah atau separuh masak).",
+        "Kekalkan diet seimbang mesra dialisis dengan protein cukup serta kawalan garam, kalium dan fosfat.",
+      ]
+
+    default:
+      return [
+        "Kekalkan pemakanan seimbang mesra dialisis mengikut panduan kawalan garam, cecair, kalium dan fosfat.",
+        "Bincangkan bacaan ini bersama pakar diet buah pinggang atau pasukan dialisis sebelum mengubah diet harian.",
+      ]
+  }
+}

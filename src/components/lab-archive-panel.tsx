@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { ExternalLink, FileText, RefreshCw, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
+import { AiAnalysisSection } from "@/components/ai-analysis-section"
 import {
   BloodEditDialog,
   type BloodRowEditDraft,
@@ -54,7 +55,13 @@ import {
   type LabDocument,
   type LabObservation,
 } from "@/lib/lab-archive"
-import { normaliseLabUnit, validateLabFile, type ParsedObservation } from "@/lib/lab-parse"
+import { cleanParameterDisplayName } from "@/lib/lab-glossary"
+import {
+  evaluateReferenceStatus,
+  normaliseLabUnit,
+  validateLabFile,
+  type ParsedObservation,
+} from "@/lib/lab-parse"
 import { extractReport, PATIENT_STATUS, type ExtractionDiagnostic } from "@/lib/pdf-text"
 import { useStore } from "@/lib/store"
 import type { BloodRecord } from "@/lib/types"
@@ -577,18 +584,48 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         return
       }
       setAnalysisStage("sending")
+      const obsFlags = new Map<string, string>()
+      for (const obs of latest.observations) {
+        if (!obs.takenOn || obs.value == null || !obs.abnormalFlag?.trim()) continue
+        const flagKey = `${cleanParameterDisplayName(obs.originalName).toLowerCase()}|${obs.takenOn}|${Number(obs.value)}`
+        obsFlags.set(flagKey, obs.abnormalFlag.trim())
+      }
+
+      const latestByParam = new Map<string, ConfirmedResult>()
+      for (const item of [...confirmed].sort((a, b) => a.takenOn.localeCompare(b.takenOn))) {
+        const cleanLabel = cleanParameterDisplayName(item.label)
+        const paramKey = `${item.standardKey || cleanLabel.toLowerCase()}|${normaliseLabUnit(item.unit)}`
+        latestByParam.set(paramKey, { ...item, label: cleanLabel })
+      }
+
+      const prioritized = [...latestByParam.values()]
+        .map((item) => {
+          const flag =
+            obsFlags.get(`${item.label.toLowerCase()}|${item.takenOn}|${Number(item.value)}`) ?? null
+          const status = evaluateReferenceStatus(item.value, item.refText, flag)
+          return { item, flag, abnormal: status === "tinggi" || status === "rendah" }
+        })
+        .sort((a, b) => {
+          const dateDiff = b.item.takenOn.localeCompare(a.item.takenOn)
+          if (dateDiff !== 0) return dateDiff
+          if (a.abnormal !== b.abnormal) return a.abnormal ? -1 : 1
+          return a.item.label.localeCompare(b.item.label)
+        })
+        .slice(0, 60)
+
       const response = await fetch("/api/lab-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
-          results: confirmed.map((item) => ({
+          results: prioritized.map(({ item, flag }) => ({
             key: item.standardKey,
             label: item.label,
             date: item.takenOn,
             value: item.value,
             unit: item.unit,
             referenceRange: item.refText,
+            abnormalFlag: flag,
           })),
         }),
       })
@@ -710,7 +747,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
 
       {cloudNote ? <p className="rounded-2xl bg-muted px-4 py-3 text-sm leading-6">{cloudNote}</p> : null}
 
-      {urgent.length > 0 ? (
+      {urgent.length > 0 && !sections.includes("analysis") ? (
         <ul className="space-y-2 rounded-2xl border border-destructive/35 bg-destructive/15 p-4 text-sm leading-6">
           {urgent.map((item) => <li key={item}>{item}</li>)}
         </ul>
@@ -895,64 +932,14 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       ) : null}
 
       {sections.includes("analysis") ? (
-        <section className="grid gap-3">
-          <h2 className="font-heading text-2xl">Analisis AI</h2>
-          <p className="text-sm leading-6 text-muted-foreground">
-            Analisis AI dijana daripada keputusan yang telah disahkan. Ia ialah penerangan pendidikan, bukan diagnosis atau arahan mengubah ubat/dialisis. Tip pemakanan perlu disemak bersama pasukan dialisis.
-          </p>
-          {live.summary.map((item) => <p key={item} className="rounded-2xl bg-card p-4 text-sm leading-6 ring-1 ring-foreground/10">{item}</p>)}
-          {live.parameters.map((item) => (
-            <article key={`${item.key}-${item.unit}`} className="rounded-2xl bg-card p-4 text-sm leading-6 ring-1 ring-foreground/10">
-              <h3 className="font-heading text-xl">{item.label}</h3>
-              <p className="mt-2">{item.explanation}</p>
-              <p className="mt-2">{item.latest.label} {item.latest.value} {item.unit} pada {item.latest.takenOn}. {item.latest.refText ? `Julat tercetak: ${item.latest.refText}.` : "Julat makmal tidak tersimpan untuk bacaan ini."}</p>
-              <p className="mt-2">{item.previous ? `Bacaan setanding sebelumnya ${item.previous.value} ${item.unit} pada ${item.previous.takenOn}.` : "Data belum cukup untuk mengatakan nilai ini naik atau turun."}</p>
-              <p className="mt-2">{item.question}</p>
-            </article>
-          ))}
-          <Button type="button" className="!h-12 w-fit" disabled={confirmed.length === 0 || analysing} onClick={() => void saveAnalysis()}>
-            {analysing ? "Sedang menjana analisis AI…" : "Jana dan simpan analisis AI"}
-          </Button>
-          {analysing && analysisStage ? (
-            <div role="status" aria-live="polite" className="rounded-2xl border border-primary/40 bg-primary/10 p-4">
-              <div className="flex items-center justify-between gap-3"><p className="font-semibold">Analisis AI sedang berjalan</p><span className="animate-pulse text-xs text-primary">Diproses</span></div>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: analysisStage === "session" ? "20%" : analysisStage === "sending" ? "40%" : analysisStage === "analysing" ? "72%" : "90%" }} /></div>
-              <ol className="mt-3 grid gap-2 text-sm">
-                {[
-                  ["session", "Sahkan sesi pesakit"],
-                  ["sending", "Hantar keputusan yang disahkan"],
-                  ["analysing", "AI (OpenRouter) menganalisis setiap parameter"],
-                  ["saving", "Simpan analisis dan tip pemakanan"],
-                ].map(([stage, label], index) => {
-                  const stages = ["session", "sending", "analysing", "saving"]
-                  const current = stages.indexOf(analysisStage)
-                  return <li key={stage} className="flex items-center gap-2"><span className={index < current ? "text-primary" : stage === analysisStage ? "animate-pulse text-primary" : "text-muted-foreground"}>{index < current ? "✓" : stage === analysisStage ? "●" : "○"}</span><span className={stage === analysisStage ? "font-semibold" : "text-muted-foreground"}>{label}</span></li>
-                })}
-              </ol>
-            </div>
-          ) : null}
-          {(data?.analyses ?? []).map((item) => {
-            const body = item.body as { parameters?: Array<{ key?: string; label?: string; value?: number; unit?: string; date?: string; status?: string; interpretation?: string; foodTips?: string[]; followUp?: string }> }
-            const aiParameters = item.version.startsWith("openrouter-") || item.version.startsWith("gemini-") ? body.parameters ?? [] : []
-            return (
-              <article key={item.id} className="rounded-2xl bg-muted p-4 text-sm leading-6">
-                <p className="font-medium">Disimpan {formatDate(item.createdAt.slice(0, 10))} {item.createdAt.slice(11, 16)} · {item.version}</p>
-                <p className="mt-2 whitespace-pre-wrap">{item.summary}</p>
-                {aiParameters.map((parameter, index) => (
-                  <div key={`${parameter.key ?? "parameter"}-${parameter.date ?? index}-${index}`} className="mt-3 rounded-xl border border-border bg-card p-3">
-                    <p className="font-semibold">{parameter.label}: {parameter.value} {parameter.unit} · {parameter.date}</p>
-                    <p className="mt-1">Status: {parameter.status?.replaceAll("_", " ")}</p>
-                    <p className="mt-1">{parameter.interpretation}</p>
-                    {parameter.foodTips?.map((tip, tipIndex) => <p key={tipIndex} className="mt-1">• {tip}</p>)}
-                    {parameter.followUp ? <p className="mt-1 text-muted-foreground">Perbincangan: {parameter.followUp}</p> : null}
-                  </div>
-                ))}
-                {item.safety.map((warning) => <p key={warning} className="mt-2 font-medium">{warning}</p>)}
-              </article>
-            )
-          })}
-          <p className="text-sm leading-6 text-muted-foreground">{live.disclaimer}</p>
-        </section>
+        <AiAnalysisSection
+          confirmed={confirmed}
+          analyses={data?.analyses ?? []}
+          urgent={urgent}
+          analysing={analysing}
+          analysisStage={analysisStage}
+          onGenerateAi={() => void saveAnalysis()}
+        />
       ) : null}
 
       {sections.includes("diet") ? <DietEducation notes={live.diet} disclaimer={live.disclaimer} /> : null}

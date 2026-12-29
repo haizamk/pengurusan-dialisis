@@ -1,4 +1,4 @@
-import { labFileKind, validateLabFile } from "@/lib/lab-parse"
+import { labFileKind, normaliseLabUnit, validateLabFile } from "@/lib/lab-parse"
 import {
   GEMINI_EXTRACT_PROMPT,
   GEMINI_RESPONSE_SCHEMA,
@@ -357,9 +357,20 @@ export async function analyseLabWithOpenRouter(
   }
 
   const model = openRouterAnalysisModel()
-  const prompt = `Anda pembantu pendidikan kesihatan untuk pesakit hemodialisis. Tafsir hanya keputusan yang diberi di bawah. Pulangkan satu item parameter bagi SETIAP keputusan input, tanpa menggugurkan atau menambah parameter. Kekalkan nilai, unit dan tarikh tepat. Gunakan julat rujukan atau tanda H/L tercetak jika ada; jika tiada, status mestilah tidak_dapat_dipastikan dan jangan mendakwa nilai tinggi/rendah berdasarkan andaian. Terangkan maksud dengan bahasa Melayu mudah. Beri tip pemakanan hanya jika relevan kepada parameter dan keputusan; untuk kalium/fosfat tinggi, beri tip umum yang selamat untuk dibincang dengan pakar diet renal, jangan melarang semua buah/sayur/protein atau menetapkan had individu. Jangan diagnosis, ubah ubat, pengikat fosfat, suplemen, cecair atau preskripsi dialisis. Jika nilai berbahaya berdasarkan konteks input, sarankan hubungi pasukan dialisis segera tanpa membuat diagnosis. Jika julat rujukan tiada, nyatakan perlunya rujuk julat makmal dan pasukan rawatan. Jangan cipta fakta atau nilai.
+  const prompt = `Anda pembantu pendidikan kesihatan untuk pesakit hemodialisis di Malaysia.
+Tafsir hanya keputusan yang diberi di bawah. Pulangkan satu item parameter bagi SETIAP keputusan input tanpa menambah angka atau mereka fakta.
+Kekalkan key, label, value, unit dan date tepat seperti input.
+Gunakan julat rujukan atau tanda H/L tercetak jika ada; jika tiada julat rujukan/flag, status mestilah tidak_dapat_dipastikan dan jangan mendakwa tinggi/rendah berdasarkan andaian.
+Gunakan bahasa Melayu profesional, ringkas dan mudah difahami:
+- "summary": ringkasan eksekutif 2 hingga 4 ayat yang menyorot keutamaan utama.
+- "safety": senarai amaran segera jika ada nilai kritikal (contohnya kalium >= 6.0 atau <= 3.0, hemoglobin < 8.0 g/dL). Kosong jika tiada.
+- Bagi setiap parameter:
+  - "interpretation": 1 hingga 3 ayat padat menerangkan maksud keputusan ini.
+  - "foodTips": 1 hingga 3 tip pemakanan mesra dialisis Malaysia yang praktikal dan relevan (contoh teknik rebus buang air sayur, kawal garam/sos, elak bahan pengawet fosfat, pilih protein berkualiti, jangan minum teh/kopi sejurus lepas makan bagi zat besi). Jangan melarang semua buah/sayur/protein secara melampau.
+  - "followUp": 1 ayat ringkas untuk dibincang bersama pasukan dialisis.
+Jangan diagnosis atau arahkan ubah ubat, pengikat fosfat, suplemen, had cecair atau preskripsi dialisis.
 
-Pulangkan SATU objek JSON sah dengan struktur tepat:
+Pulangkan SATU objek JSON sah sahaja dengan struktur tepat:
 {
   "summary": string,
   "safety": string[],
@@ -391,7 +402,7 @@ Keputusan disahkan: ${JSON.stringify(results)}`
       baseBody,
       "lab_analysis",
       ANALYSIS_RESPONSE_SCHEMA,
-      false,
+      true,
       90000,
     )
 
@@ -416,32 +427,94 @@ Keputusan disahkan: ${JSON.stringify(results)}`
       return { ok: false, status: 502, error: "Format analisis AI tidak lengkap." }
     }
 
-    const expected = new Set(results.map((row) => `${row.key}|${row.date}|${row.value}|${row.unit}`))
-    const parameters = parsed.parameters.filter((item): item is Record<string, unknown> => {
-      if (!item || typeof item !== "object") return false
-      const row = item as Record<string, unknown>
-      return (
-        typeof row.key === "string" &&
-        typeof row.date === "string" &&
-        typeof row.value === "number" &&
-        typeof row.unit === "string" &&
-        expected.has(`${row.key}|${row.date}|${row.value}|${row.unit}`)
-      )
+    const exactIndex = new Map<string, number>()
+    const labelValueIndex = new Map<string, number[]>()
+    const keyDateIndex = new Map<string, number[]>()
+    results.forEach((row, idx) => {
+      const k = row.key.trim().toLowerCase()
+      const l = row.label.trim().toLowerCase()
+      const u = normaliseLabUnit(row.unit)
+      exactIndex.set(`${k}|${row.date}|${Number(row.value)}|${u}`, idx)
+      const lvKey = `${l}|${row.date}|${Number(row.value)}`
+      labelValueIndex.set(lvKey, [...(labelValueIndex.get(lvKey) ?? []), idx])
+      const kdKey = `${k}|${row.date}`
+      keyDateIndex.set(kdKey, [...(keyDateIndex.get(kdKey) ?? []), idx])
     })
 
-    if (parameters.length !== results.length) {
+    const matchedIndices = new Set<number>()
+    const validStatuses = new Set(["tinggi", "rendah", "dalam_julat", "tidak_dapat_dipastikan"])
+    const parameters: Array<Record<string, unknown>> = []
+
+    for (const item of parsed.parameters) {
+      if (!item || typeof item !== "object") continue
+      const row = item as Record<string, unknown>
+      const rawKey = typeof row.key === "string" ? row.key.trim().toLowerCase() : ""
+      const rawLabel = typeof row.label === "string" ? row.label.trim().toLowerCase() : ""
+      const rawDate = typeof row.date === "string" ? row.date.trim() : ""
+      const rawValue = typeof row.value === "number" && Number.isFinite(row.value) ? Number(row.value) : null
+      const rawUnit = typeof row.unit === "string" ? normaliseLabUnit(row.unit) : ""
+
+      let matchIdx: number | undefined
+      if (rawKey && rawDate && rawValue != null && rawUnit) {
+        const candidate = exactIndex.get(`${rawKey}|${rawDate}|${rawValue}|${rawUnit}`)
+        if (candidate !== undefined && !matchedIndices.has(candidate)) matchIdx = candidate
+      }
+      if (matchIdx === undefined && rawLabel && rawDate && rawValue != null) {
+        const candidates = (labelValueIndex.get(`${rawLabel}|${rawDate}|${rawValue}`) ?? []).filter(
+          (i) => !matchedIndices.has(i),
+        )
+        if (candidates.length === 1) matchIdx = candidates[0]
+      }
+      if (matchIdx === undefined && rawKey && rawDate) {
+        const candidates = (keyDateIndex.get(`${rawKey}|${rawDate}`) ?? []).filter(
+          (i) => !matchedIndices.has(i),
+        )
+        if (candidates.length === 1) matchIdx = candidates[0]
+      }
+      if (matchIdx === undefined) continue
+
+      matchedIndices.add(matchIdx)
+      const verified = results[matchIdx]
+      const rawStatus = typeof row.status === "string" ? row.status.trim() : ""
+      const status = validStatuses.has(rawStatus) ? rawStatus : "tidak_dapat_dipastikan"
+      const foodTips = Array.isArray(row.foodTips)
+        ? row.foodTips
+            .filter((tip): tip is string => typeof tip === "string")
+            .map((tip) => tip.trim())
+            .filter(Boolean)
+            .slice(0, 5)
+        : []
+
+      parameters.push({
+        key: verified.key,
+        label: verified.label,
+        value: verified.value,
+        unit: verified.unit,
+        date: verified.date,
+        status,
+        interpretation: typeof row.interpretation === "string" ? row.interpretation.trim().slice(0, 1200) : "",
+        foodTips,
+        followUp: typeof row.followUp === "string" ? row.followUp.trim().slice(0, 600) : "",
+      })
+    }
+
+    if (parameters.length === 0) {
       return {
         ok: false,
         status: 502,
-        error: "Analisis AI tidak meliputi semua keputusan. Tiada analisis separa disimpan; cuba semula.",
+        error: "Analisis AI tidak dapat dipadankan dengan keputusan yang disahkan. Cuba semula.",
       }
     }
 
     return {
       ok: true,
       version: "openrouter-lab-analysis-v1",
-      summary: parsed.summary.slice(0, 4000),
-      safety: parsed.safety.filter((item): item is string => typeof item === "string").slice(0, 20),
+      summary: parsed.summary.trim().slice(0, 4000),
+      safety: parsed.safety
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 20),
       parameters,
     }
   } catch {
