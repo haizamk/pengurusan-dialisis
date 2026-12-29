@@ -40,6 +40,7 @@ Ekstrak hanya keputusan yang benar-benar kelihatan.
 Jangan cipta nama ujian, nilai, unit, tarikh, atau julat rujukan.
 Jangan isi nilai yang tidak terbaca dengan julat lazim.
 Salin valueText tepat seperti tercetak, termasuk titik perpuluhan, koma, tanda negatif, notasi sains, dan < > ≤ ≥.
+Simbol penanda abnormal seperti *, L, H, ▲, ▼, ◀, ▶ di sebelah nombor mesti diletakkan dalam abnormalFlag dan JANGAN disalin ke valueText sebagai simbol ketidaksamaan (<, >, ≤, ≥); guna simbol ketidaksamaan hanya jika ia benar-benar had pengesanan makmal (contoh: <50, <0.5).
 Jika nilai tidak jelas, valueText mestilah null dan uncertain mestilah true.
 visibleText mestilah baris atau sel yang tercetak dan mesti mengandungi valueText jika valueText ada.
 Jangan sertakan nama pesakit, nombor pengenalan, atau alamat.

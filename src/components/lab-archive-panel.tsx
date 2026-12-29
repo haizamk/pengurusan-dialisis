@@ -11,6 +11,7 @@ import {
 } from "@/components/blood-edit-dialog"
 import {
   BloodResultsTable,
+  type AddForParamPreset,
   type UnifiedBloodRow,
 } from "@/components/blood-results-table"
 import { ChoiceSelect } from "@/components/choice-select"
@@ -99,6 +100,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
   const [analysing, setAnalysing] = useState(false)
   const [editingRow, setEditingRow] = useState<UnifiedBloodRow | null>(null)
   const [addingRow, setAddingRow] = useState(false)
+  const [addPreset, setAddPreset] = useState<AddForParamPreset | null>(null)
   const readingRef = useRef(false)
   const dataRef = useRef<ArchiveData | null>(null)
   const showDiagnostics = useSyncExternalStore(subscribeDiagnostics, readDiagnostics, () => false)
@@ -707,12 +709,13 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
 
   const editInitial: BloodRowEditInitial | null = addingRow
     ? {
-        originalName: "",
-        standardKey: "",
+        id: addPreset ? `preset:${addPreset.originalName}:${addPreset.takenOn}` : undefined,
+        originalName: addPreset?.originalName ?? "",
+        standardKey: addPreset?.standardKey ?? "",
         value: "",
-        unit: "",
-        refText: "",
-        takenOn: todayIsoLocal(),
+        unit: addPreset?.unit ?? "",
+        refText: addPreset?.refText ?? "",
+        takenOn: addPreset?.takenOn || todayIsoLocal(),
         abnormalFlag: "",
       }
     : editingRow
@@ -907,11 +910,18 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
           documents={data?.documents ?? []}
           reading={reading}
           onEdit={(row) => {
+            setAddPreset(null)
             setAddingRow(false)
             setEditingRow(row)
           }}
           onAdd={() => {
+            setAddPreset(null)
             setEditingRow(null)
+            setAddingRow(true)
+          }}
+          onAddForParamDate={(preset) => {
+            setEditingRow(null)
+            setAddPreset(preset)
             setAddingRow(true)
           }}
           onConfirmAll={(docId) => void confirmAllPending(docId)}
@@ -949,6 +959,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
         onOpenChange={(open) => {
           if (!open) {
             setAddingRow(false)
+            setAddPreset(null)
             setEditingRow(null)
           }
         }}

@@ -244,3 +244,28 @@ test("Urea Reduction Rate dipetakan ke urr dan tidak bertembung dengan urea", ()
   assert.equal(urr?.unit, "%")
   assert.equal(urr?.uncertain, false)
 })
+
+test("Glycated Haemoglobin (HbA1c) dipetakan ke hba1c (%) dan tidak bertembung dengan hemoglobin", () => {
+  const mapped = observationsFromGemini({
+    sampleDate: "2026-07-09",
+    dateUncertain: false,
+    results: [
+      {
+        name: "Glycated Haemoglobin (HbA1c)",
+        valueText: "6.6",
+        unit: "%",
+        referenceRange: null,
+        abnormalFlag: null,
+        visibleText: "Glycated Haemoglobin (HbA1c) | 6.6 | %",
+        uncertain: false,
+        page: 3,
+      },
+    ],
+  })
+
+  const hba1c = mapped.report.observations[0]
+  assert.equal(hba1c?.standardKey, "hba1c")
+  assert.equal(hba1c?.value, 6.6)
+  assert.equal(hba1c?.unit, "%")
+  assert.equal(hba1c?.uncertain, false)
+})

@@ -249,21 +249,31 @@ export function auditChange(previous: LabObservation, next: LabObservation, chan
   }
 }
 
+function cleanObsName(raw: string) {
+  return (raw.split("|")[0] ?? raw).trim().toLowerCase().replace(/\s+/g, " ")
+}
+
+function matchesConfirmedObservation(confirmed: LabObservation, incoming: LabObservation) {
+  if (confirmed.status !== "disahkan") return false
+  if (confirmed.patientId !== incoming.patientId) return false
+  if (confirmed.takenOn !== incoming.takenOn) return false
+  const aUnit = confirmed.unit ? normaliseLabUnit(confirmed.unit) : null
+  const bUnit = incoming.unit ? normaliseLabUnit(incoming.unit) : null
+  if (aUnit !== bUnit || confirmed.value !== incoming.value) return false
+  if (confirmed.standardKey != null || incoming.standardKey != null) {
+    return confirmed.standardKey != null && confirmed.standardKey === incoming.standardKey
+  }
+  return cleanObsName(confirmed.originalName) === cleanObsName(incoming.originalName)
+}
+
 export function withoutDuplicateConfirmed(existing: LabObservation[], incoming: LabObservation[]) {
   const saved: LabObservation[] = []
   const skipped: LabObservation[] = []
   const pool = [...existing]
   for (const item of incoming) {
-    const duplicate = pool.some((row) =>
-      row.status === "disahkan" &&
+    const duplicate =
       item.status === "disahkan" &&
-      row.patientId === item.patientId &&
-      row.standardKey === item.standardKey &&
-      row.standardKey != null &&
-      row.takenOn === item.takenOn &&
-      row.unit === item.unit &&
-      row.value === item.value,
-    )
+      pool.some((row) => matchesConfirmedObservation(row, item))
     if (duplicate) skipped.push(item)
     else {
       saved.push(item)
@@ -279,15 +289,7 @@ export function applyReextraction(
   next: { document: LabDocument; observations: LabObservation[] },
 ) {
   const kept = data.observations.filter((row) => row.documentId !== documentId || row.status === "disahkan")
-  const additions = next.observations.filter((item) => !kept.some((row) =>
-    row.status === "disahkan" &&
-    row.patientId === item.patientId &&
-    row.standardKey != null &&
-    row.standardKey === item.standardKey &&
-    row.takenOn === item.takenOn &&
-    row.unit === item.unit &&
-    row.value === item.value
-  ))
+  const additions = next.observations.filter((item) => !kept.some((row) => matchesConfirmedObservation(row, item)))
   const observations = [...kept, ...additions]
   return {
     ...data,

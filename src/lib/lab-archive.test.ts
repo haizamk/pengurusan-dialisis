@@ -276,3 +276,53 @@ test("autoConfirmExtracted mengesahkan bacaan bernombor, kekalkan kualitatif, da
   assert.equal(hiv?.value, null)
   assert.equal(hiv?.takenOn, "2026-10-02")
 })
+
+test("applyReextraction tidak menggandakan bacaan bukan teras yang sudah disahkan", () => {
+  const baseDoc = {
+    id: "doc-noncore",
+    patientId: "pesakit-a",
+    reportDate: "2026-10-01",
+    uploadedAt: "2026-10-01T00:00:00.000Z",
+    fileName: "oktober.pdf",
+    mime: "application/pdf",
+    byteSize: 100,
+    sha256: "hash",
+    storagePath: null,
+    processingStatus: "selesai" as const,
+    extractionStatus: "terbaca" as const,
+    reviewStatus: "disahkan" as const,
+    note: "",
+    diagnostic: null,
+  }
+  const existingObs = {
+    id: "obs-1",
+    patientId: "pesakit-a",
+    documentId: "doc-noncore",
+    takenOn: "2026-10-01",
+    originalName: "Platelet | 血小板计算",
+    standardKey: null,
+    value: 194,
+    unit: "10^3/ul",
+    refText: "(150 - 450)",
+    abnormalFlag: null,
+    specimen: null,
+    uncertain: false,
+    snippet: "Platelet | 194 | 10^3/uL",
+    status: "disahkan" as const,
+    source: "ekstrak" as const,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  }
+  const incomingObs = {
+    ...existingObs,
+    id: "obs-2",
+    originalName: "Platelet",
+  }
+  const result = applyReextraction(
+    { documents: [baseDoc], observations: [existingObs], audits: [], analyses: [] },
+    "doc-noncore",
+    { document: baseDoc, observations: [incomingObs] },
+  )
+  assert.equal(result.observations.length, 1)
+  assert.equal(result.observations[0]?.id, "obs-1")
+})

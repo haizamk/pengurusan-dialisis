@@ -831,6 +831,38 @@ const GLOSSARY_ENTRIES: Record<string, LabParameterInfo> = {
     discussionTip:
       "Sahkan sama ada sampel darah diambil semasa berpuasa.",
   },
+  non_hdl: {
+    id: "non_hdl",
+    title: "Non-HDL Cholesterol",
+    subtitle: "Jumlah kolesterol bukan-HDL (risiko plak saluran darah)",
+    category: "Profil Lipid",
+    summary:
+      "Mengira semua kolesterol selain HDL (Total Cholesterol tolak HDL) untuk gambaran lebih menyeluruh bagi risiko penyempitan saluran darah.",
+    dialysisRelevance:
+      "Membantu pasukan perubatan memantau kesihatan jantung dan saluran darah bagi pesakit dialisis tanpa terlalu terganggu oleh status puasa.",
+    highMeaning:
+      "Risiko plak saluran darah lebih tinggi dalam jangka panjang; boleh dibincangkan bersama bacaan LDL dan Trigliserida.",
+    lowMeaning:
+      "Biasanya baik dalam julat sasaran doktor.",
+    discussionTip:
+      "Semak bersama LDL, HDL, dan pelan gaya hidup/ubat kolesterol bersama doktor anda.",
+  },
+  chol_hdl_ratio: {
+    id: "chol_hdl_ratio",
+    title: "Nisbah Total / HDL Kolesterol",
+    subtitle: "Perbandingan jumlah kolesterol dengan kolesterol baik (HDL)",
+    category: "Profil Lipid",
+    summary:
+      "Nisbah yang mengukur keseimbangan antara kolesterol keseluruhan dengan kolesterol pelindung (HDL). Nisbah lebih rendah umumnya lebih baik.",
+    dialysisRelevance:
+      "Digunakan sebagai penanda tambahan untuk menilai risiko kardiovaskular keseluruhan.",
+    highMeaning:
+      "Menunjukkan bahagian kolesterol bukan pelindung agak tinggi berbanding HDL.",
+    lowMeaning:
+      "Nisbah rendah menandakan keseimbangan lemak darah yang lebih baik.",
+    discussionTip:
+      "Bincangkan trend profil lipid secara menyeluruh dan cara masakan rendah lemak tepu.",
+  },
   crp: {
     id: "crp",
     title: "CRP (C-Reactive Protein)",
@@ -855,6 +887,7 @@ const MATCH_RULES: Array<{ pattern: RegExp; key: string }> = [
   { pattern: /corrected\s+calcium|kalsium\s+terlaras/i, key: "corrected_calcium" },
   { pattern: /\b(post|pasca|selepas)[\s-]*urea\b|\burea[\s-]*(post|pasca|selepas)\b/i, key: "ureaPost" },
   { pattern: /\b(pre|pra|sebelum)[\s-]*urea\b|\burea[\s-]*(pre|pra|sebelum)\b/i, key: "urea" },
+  { pattern: /hba1c|glycated\s+ha?emoglobin/i, key: "hba1c" },
   { pattern: /\bhemoglobin\b|\bhaemoglobin\b|\bhgb\b|\bhb\b/i, key: "hemoglobin" },
   { pattern: /red\s*cell\s*count|\brcc\b|\brbc\b/i, key: "rcc" },
   { pattern: /ha?ematocrit|\bpcv\b|\bhct\b/i, key: "pcv" },
@@ -877,7 +910,6 @@ const MATCH_RULES: Array<{ pattern: RegExp; key: string }> = [
   { pattern: /bilirubin/i, key: "bilirubin" },
   { pattern: /total\s*protein/i, key: "total_protein" },
   { pattern: /globulin/i, key: "globulin" },
-  { pattern: /hba1c/i, key: "hba1c" },
   { pattern: /glucose|glukosa/i, key: "glucose" },
   { pattern: /sodium|natrium|\bna\+?\b/i, key: "sodium" },
   { pattern: /potassium|kalium|\bk\+?\b/i, key: "potassium" },
@@ -898,6 +930,8 @@ const MATCH_RULES: Array<{ pattern: RegExp; key: string }> = [
   { pattern: /\bhiv\b/i, key: "hiv" },
   { pattern: /hbs\s*ag|hbs\s*antigen|hepatitis\s*b/i, key: "hbsag" },
   { pattern: /hepatitis\s*c|anti[\s-]*hcv|\bhcv\b/i, key: "hcv" },
+  { pattern: /non[\s-]*hdl/i, key: "non_hdl" },
+  { pattern: /chol(?:esterol)?\s*ratio|total\s*\/\s*hdl/i, key: "chol_hdl_ratio" },
   { pattern: /total\s*cholesterol|kolesterol/i, key: "cholesterol" },
   { pattern: /\bldl\b/i, key: "ldl" },
   { pattern: /\bhdl\b/i, key: "hdl" },
@@ -1102,6 +1136,8 @@ export function dietTipsForParameter(
     case "cholesterol":
     case "ldl":
     case "hdl":
+    case "non_hdl":
+    case "chol_hdl_ratio":
     case "triglycerides":
       return [
         "Pilih cara masak stim, panggang, rebus atau sup berbanding menggoreng dalam minyak banyak.",

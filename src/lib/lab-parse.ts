@@ -40,6 +40,7 @@ export const LAB_PARAMETERS: { key: string; label: string }[] = [
   { key: "tsat", label: "TSAT" },
   { key: "pth", label: "PTH" },
   { key: "bicarbonate", label: "Bikarbonat" },
+  { key: "hba1c", label: "HbA1c" },
 ]
 
 const CATALOGUE: CatalogueItem[] = [
@@ -56,6 +57,7 @@ const CATALOGUE: CatalogueItem[] = [
   { key: "tsat", label: "TSAT", pattern: /^(tsat)$/i, units: ["%"] },
   { key: "pth", label: "PTH", pattern: /^(pth|ipth)$/i, units: ["pmol/l", "pg/ml"] },
   { key: "bicarbonate", label: "Bikarbonat", pattern: /^(hco3|bicarbonate|bikarbonat)$/i, units: ["mmol/l"] },
+  { key: "hba1c", label: "HbA1c", pattern: /^(hba1c)$/i, units: ["%"] },
 ]
 
 const UNIT_PATTERN =
@@ -113,6 +115,9 @@ function canonicalUnit(unit: string) {
 function findCatalogue(line: string) {
   if (/urea reduction rat(e|io)|\burr\b/i.test(line)) {
     return CATALOGUE.find((item) => item.key === "urr") ?? null
+  }
+  if (/hba1c|glycated\s+ha?emoglobin/i.test(line)) {
+    return CATALOGUE.find((item) => item.key === "hba1c") ?? null
   }
   const tokens = line
     .replace(/[()[\],:]/g, " ")

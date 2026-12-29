@@ -25,6 +25,7 @@ type BloodParameterDetailDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   row: UnifiedBloodRow | null
+  historyCells?: Array<{ date: string; row: UnifiedBloodRow | null }>
   onEdit?: (row: UnifiedBloodRow) => void
 }
 
@@ -42,6 +43,7 @@ export function BloodParameterDetailDialog({
   open,
   onOpenChange,
   row,
+  historyCells,
   onEdit,
 }: BloodParameterDetailDialogProps) {
   if (!row) {
@@ -113,7 +115,7 @@ export function BloodParameterDetailDialog({
                 ) : qualitative ? (
                   <p className={cn("text-xl font-bold", valueColor)}>{qualitative}</p>
                 ) : (
-                  <p className="text-xl font-semibold text-muted-foreground">Belum berisi</p>
+                  <p className="text-xl font-semibold text-muted-foreground">Tiada data</p>
                 )}
               </div>
               {refClean ? (
@@ -129,6 +131,50 @@ export function BloodParameterDetailDialog({
               hasValue={row.value != null || Boolean(qualitative)}
             />
           </div>
+
+          {/* 3-Date Comparison Strip */}
+          {historyCells && historyCells.length > 1 ? (
+            <div className="space-y-1.5">
+              <p className="text-[0.68rem] font-semibold tracking-wider text-muted-foreground uppercase">
+                Perbandingan {historyCells.length} tarikh terkini
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {historyCells.map((entry) => {
+                  const cellRow = entry.row
+                  const cellQual =
+                    cellRow && cellRow.value == null
+                      ? qualitativeSnippetValue(cellRow.snippet)
+                      : null
+                  const cellStatus = cellRow
+                    ? evaluateReferenceStatus(cellRow.value, cellRow.refText, cellRow.abnormalFlag)
+                    : "tiada"
+                  const cellColor =
+                    cellStatus === "tinggi"
+                      ? "text-rose-300"
+                      : cellStatus === "rendah"
+                        ? "text-amber-300"
+                        : cellStatus === "normal"
+                          ? "text-emerald-200"
+                          : "text-foreground"
+                  return (
+                    <div
+                      key={entry.date}
+                      className="rounded-xl border border-border/75 bg-background/45 px-2.5 py-2 text-center"
+                    >
+                      <p className="text-[0.65rem] font-medium text-muted-foreground">
+                        {formatDate(entry.date)}
+                      </p>
+                      <p className={cn("mt-1 min-h-5 font-mono text-xs font-semibold tabular-nums", cellColor)}>
+                        {cellRow?.value != null
+                          ? formatNumeric(cellRow.value)
+                          : cellQual ?? <span className="sr-only">Tiada data</span>}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
 
           {/* Meaning & Dialysis Relevance */}
           <div className="space-y-3">
