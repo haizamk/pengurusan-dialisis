@@ -21,8 +21,8 @@ Salin `.env.example` ke `.env.local` (untuk pembangunan tempatan) atau tetapkan 
 | `SESSION_SECRET` | Kunci rawak 64 hex untuk hash token sesi (`openssl rand -hex 32`) |
 | `LAB_STORAGE_DIR` | Direktori simpanan fail makmal pada pelayan (produksi: `/data/lab-reports`) |
 | `OPENROUTER_API_KEY` | Kunci API OpenRouter untuk ekstraksi PDF/imej dan analisis makmal |
-| `OPENROUTER_EXTRACT_MODEL` | Model OpenRouter untuk ekstraksi (lalai: `google/gemini-2.5-flash`) |
-| `OPENROUTER_ANALYSIS_MODEL` | Model OpenRouter untuk analisis (lalai: `google/gemini-2.5-flash`) |
+| `OPENROUTER_EXTRACT_MODEL` | Model OpenRouter untuk ekstraksi (lalai: `deepseek/deepseek-v4.1-flash`) |
+| `OPENROUTER_ANALYSIS_MODEL` | Model OpenRouter untuk analisis (lalai: `deepseek/deepseek-v4.1-flash`) |
 | `OPENROUTER_PDF_ENGINE` | Enjin PDF OpenRouter: `mistral-ocr` (lalai), `cloudflare-ai`, atau `native` |
 | `APP_URL` | URL awam aplikasi (pilihan, header `HTTP-Referer` untuk OpenRouter) |
 | `COOKIE_SECURE` | `auto` (ikut `x-forwarded-proto`), `true`, atau `false` |

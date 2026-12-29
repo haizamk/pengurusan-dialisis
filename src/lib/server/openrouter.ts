@@ -18,8 +18,13 @@ function sanitiseError(error: unknown) {
 
 function stripJsonFence(raw: string) {
   const trimmed = raw.trim()
-  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
-  return fenced ? fenced[1].trim() : trimmed
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
+  const candidate = fenced ? fenced[1].trim() : trimmed
+  if (candidate.startsWith("{") && candidate.endsWith("}")) return candidate
+  const start = candidate.indexOf("{")
+  const end = candidate.lastIndexOf("}")
+  if (start !== -1 && end > start) return candidate.slice(start, end + 1)
+  return candidate
 }
 
 export function openRouterApiKey() {
@@ -34,7 +39,7 @@ export function openRouterExtractModel() {
   return (
     process.env.OPENROUTER_EXTRACT_MODEL?.trim() ||
     process.env.OPENROUTER_MODEL?.trim() ||
-    "google/gemini-2.5-flash"
+    "deepseek/deepseek-v4.1-flash"
   )
 }
 
@@ -42,7 +47,7 @@ export function openRouterAnalysisModel() {
   return (
     process.env.OPENROUTER_ANALYSIS_MODEL?.trim() ||
     process.env.OPENROUTER_MODEL?.trim() ||
-    "google/gemini-2.5-flash"
+    "deepseek/deepseek-v4.1-flash"
   )
 }
 
@@ -129,6 +134,52 @@ async function postChatCompletion(
   })
 }
 
+async function postStructuredCompletion(
+  apiKey: string,
+  baseBody: Record<string, unknown>,
+  schemaName: string,
+  schema: Record<string, unknown>,
+  preferNoReasoning: boolean,
+  timeoutMs = 90000,
+) {
+  let useNoReasoning = preferNoReasoning
+  const withReasoning = (body: Record<string, unknown>) =>
+    useNoReasoning ? { ...body, reasoning: { effort: "none" } } : body
+
+  let response = await postChatCompletion(
+    apiKey,
+    withReasoning({
+      ...baseBody,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: schemaName, strict: true, schema },
+      },
+    }),
+    timeoutMs,
+  )
+
+  if (response.status === 400 || response.status === 422) {
+    const errText = await response.text().catch(() => "")
+    if (useNoReasoning && /reason/i.test(errText)) {
+      useNoReasoning = false
+    }
+    response = await postChatCompletion(
+      apiKey,
+      withReasoning({
+        ...baseBody,
+        response_format: { type: "json_object" },
+      }),
+      timeoutMs,
+    )
+  }
+
+  if (response.status === 400 || response.status === 422) {
+    response = await postChatCompletion(apiKey, { ...baseBody }, timeoutMs)
+  }
+
+  return response
+}
+
 function readMessageText(result: {
   choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>
 }) {
@@ -197,28 +248,14 @@ export async function extractLabWithOpenRouter(
   }
 
   try {
-    let response = await postChatCompletion(
+    const response = await postStructuredCompletion(
       apiKey,
-      {
-        ...baseBody,
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: "lab_extract", strict: true, schema: GEMINI_RESPONSE_SCHEMA },
-        },
-      },
+      baseBody,
+      "lab_extract",
+      GEMINI_RESPONSE_SCHEMA,
+      true,
       90000,
     )
-
-    if (response.status === 400 || response.status === 422) {
-      response = await postChatCompletion(
-        apiKey,
-        {
-          ...baseBody,
-          response_format: { type: "json_object" },
-        },
-        90000,
-      )
-    }
 
     if (!response.ok) {
       return {
@@ -349,27 +386,14 @@ Keputusan disahkan: ${JSON.stringify(results)}`
       temperature: 0.1,
       messages: [{ role: "user", content: prompt }],
     }
-    let response = await postChatCompletion(
+    const response = await postStructuredCompletion(
       apiKey,
-      {
-        ...baseBody,
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: "lab_analysis", strict: true, schema: ANALYSIS_RESPONSE_SCHEMA },
-        },
-      },
+      baseBody,
+      "lab_analysis",
+      ANALYSIS_RESPONSE_SCHEMA,
+      false,
       90000,
     )
-    if (response.status === 400 || response.status === 422) {
-      response = await postChatCompletion(
-        apiKey,
-        {
-          ...baseBody,
-          response_format: { type: "json_object" },
-        },
-        90000,
-      )
-    }
 
     if (!response.ok) {
       return {
