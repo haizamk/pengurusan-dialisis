@@ -1,7 +1,8 @@
 "use client"
 
 import { useId, useMemo, useState } from "react"
-import { CheckCheck, Pencil, Plus, RefreshCw, Search } from "lucide-react"
+import { CheckCheck, Eye, Pencil, Plus, RefreshCw, Search } from "lucide-react"
+import { BloodParameterDetailDialog } from "@/components/blood-parameter-detail-dialog"
 import { ChoiceSelect } from "@/components/choice-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -80,6 +81,7 @@ export function BloodResultsTable({
   const [dateFilter, setDateFilter] = useState("all")
   const [view, setView] = useState<ViewFilter>("all")
   const [query, setQuery] = useState("")
+  const [detailRow, setDetailRow] = useState<UnifiedBloodRow | null>(null)
 
   const docMap = useMemo(() => {
     const map = new Map<string, LabDocument>()
@@ -161,7 +163,7 @@ export function BloodResultsTable({
         item.row.kind === "observation" &&
         item.row.documentId &&
         item.row.value == null &&
-        /\d/.test(item.row.snippet) &&
+        /\d/.test(item.row.snippet.replace(/^Halaman\s+\d+:\s*/i, "")) &&
         qualitativeSnippetValue(item.row.snippet) == null
       ) {
         const doc = docMap.get(item.row.documentId)
@@ -214,7 +216,7 @@ export function BloodResultsTable({
             ) : null}
           </div>
           <p className="text-sm text-muted-foreground">
-            Semua bacaan yang diekstrak dipaparkan secara automatik. Klik ikon pensil untuk mengemas kini nilai.
+            Semua bacaan yang diekstrak dipaparkan secara automatik. Klik ikon mata untuk maksud parameter atau pensil untuk edit.
           </p>
         </div>
 
@@ -360,8 +362,8 @@ export function BloodResultsTable({
                     Tarikh
                   </th>
                 ) : null}
-                <th scope="col" className="w-12 py-3 pr-3 pl-2 text-right">
-                  <span className="sr-only">Edit</span>
+                <th scope="col" className="w-20 py-3 pr-3 pl-2 text-right sm:w-24">
+                  <span className="sr-only">Tindakan</span>
                 </th>
               </tr>
             </thead>
@@ -428,16 +430,27 @@ export function BloodResultsTable({
                       </td>
                     ) : null}
 
-                    <td className="w-12 py-2 pr-2 pl-1 text-right align-middle">
-                      <button
-                        type="button"
-                        onClick={() => onEdit(row)}
-                        aria-label={`Edit ${row.originalName || "bacaan"}`}
-                        title="Edit bacaan"
-                        className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-primary/15 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      >
-                        <Pencil className="size-4" />
-                      </button>
+                    <td className="w-20 py-2 pr-2 pl-1 text-right align-middle sm:w-24">
+                      <div className="inline-flex items-center justify-end gap-0.5 sm:gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setDetailRow(row)}
+                          aria-label={`Lihat maksud ${row.originalName || "parameter"}`}
+                          title="Maksud parameter"
+                          className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-cyan-400/15 hover:text-cyan-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <Eye className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(row)}
+                          aria-label={`Edit ${row.originalName || "bacaan"}`}
+                          title="Edit bacaan"
+                          className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-primary/15 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -446,6 +459,18 @@ export function BloodResultsTable({
           </table>
         </div>
       )}
+
+      <BloodParameterDetailDialog
+        open={detailRow != null}
+        onOpenChange={(open) => {
+          if (!open) setDetailRow(null)
+        }}
+        row={detailRow}
+        onEdit={(row) => {
+          setDetailRow(null)
+          onEdit(row)
+        }}
+      />
     </div>
   )
 }

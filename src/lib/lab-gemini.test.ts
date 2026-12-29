@@ -219,3 +219,28 @@ test("ujian bukan teras mengekalkan nilai nombor dan parameter berkelayakan dipi
   assert.equal(corrCa?.standardKey, "calcium")
   assert.equal(corrCa?.value, 2.12)
 })
+
+test("Urea Reduction Rate dipetakan ke urr dan tidak bertembung dengan urea", () => {
+  const mapped = observationsFromGemini({
+    sampleDate: "2026-10-01",
+    dateUncertain: false,
+    results: [
+      {
+        name: "Urea Reduction Rate",
+        valueText: "64.4",
+        unit: "%",
+        referenceRange: null,
+        abnormalFlag: null,
+        visibleText: "Urea Reduction Rate | 64.4 | % |",
+        uncertain: false,
+        page: 2,
+      },
+    ],
+  })
+
+  const urr = mapped.report.observations[0]
+  assert.equal(urr?.standardKey, "urr")
+  assert.equal(urr?.value, 64.4)
+  assert.equal(urr?.unit, "%")
+  assert.equal(urr?.uncertain, false)
+})

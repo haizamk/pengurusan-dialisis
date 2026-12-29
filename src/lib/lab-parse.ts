@@ -34,6 +34,7 @@ export const LAB_PARAMETERS: { key: string; label: string }[] = [
   { key: "urea", label: "Urea" },
   { key: "ureaPre", label: "Urea (Pra)" },
   { key: "ureaPost", label: "Urea (Pasca)" },
+  { key: "urr", label: "URR (Urea Reduction Rate)" },
   { key: "creatinine", label: "Kreatinin" },
   { key: "ferritin", label: "Feritin" },
   { key: "tsat", label: "TSAT" },
@@ -49,6 +50,7 @@ const CATALOGUE: CatalogueItem[] = [
   { key: "sodium", label: "Natrium", pattern: /^(na|na\+|sodium|natrium)$/i, units: ["mmol/l"] },
   { key: "albumin", label: "Albumin", pattern: /^(albumin|alb)$/i, units: ["g/l", "g/dl"] },
   { key: "urea", label: "Urea", pattern: /^(urea|bun)$/i, units: ["mmol/l", "mg/dl"] },
+  { key: "urr", label: "URR", pattern: /^(urr)$/i, units: ["%"] },
   { key: "creatinine", label: "Kreatinin", pattern: /^(creatinine|kreatinin|creat)$/i, units: ["umol/l", "µmol/l", "μmol/l", "mg/dl"] },
   { key: "ferritin", label: "Feritin", pattern: /^(ferritin|feritin)$/i, units: ["ug/l", "µg/l", "μg/l", "ng/ml"] },
   { key: "tsat", label: "TSAT", pattern: /^(tsat)$/i, units: ["%"] },
@@ -109,6 +111,9 @@ function canonicalUnit(unit: string) {
 }
 
 function findCatalogue(line: string) {
+  if (/urea reduction rat(e|io)|\burr\b/i.test(line)) {
+    return CATALOGUE.find((item) => item.key === "urr") ?? null
+  }
   const tokens = line
     .replace(/[()[\],:]/g, " ")
     .split(/\s+/)
