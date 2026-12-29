@@ -21,6 +21,8 @@ export type AccountProfile = {
   schedule: string
   diagnosis: string
   profileComplete?: boolean
+  createdAt?: string | null
+  reviewedAt?: string | null
 }
 
 export type PatientSignup = {

@@ -152,9 +152,9 @@ export function mapAccount(row: Record<string, unknown>, options?: { redactClini
     role,
     status,
     patientId: row.patient_id ? String(row.patient_id) : null,
-    phone: redact ? "" : String(row.phone ?? ""),
-    sex: redact ? null : row.sex === "lelaki" || row.sex === "perempuan" ? row.sex : null,
-    dateOfBirth: redact ? null : row.date_of_birth ? isoDateOnly(row.date_of_birth) : null,
+    phone: String(row.phone ?? ""),
+    sex: row.sex === "lelaki" || row.sex === "perempuan" ? row.sex : null,
+    dateOfBirth: row.date_of_birth ? isoDateOnly(row.date_of_birth) : null,
     centreId: row.centre_id ? String(row.centre_id) : null,
     dryWeightKg: redact ? null : row.dry_weight_kg == null ? null : Number(row.dry_weight_kg),
     accessType: redact
@@ -166,6 +166,8 @@ export function mapAccount(row: Record<string, unknown>, options?: { redactClini
     schedule: redact ? "" : String(row.schedule ?? ""),
     diagnosis: redact ? "" : String(row.diagnosis ?? ""),
     profileComplete: complete,
+    createdAt: row.created_at ? isoTimestamp(row.created_at) : null,
+    reviewedAt: row.reviewed_at ? isoTimestamp(row.reviewed_at) : null,
   }
 }
 

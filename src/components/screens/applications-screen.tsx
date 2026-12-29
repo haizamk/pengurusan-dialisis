@@ -2,10 +2,19 @@
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
-import { Check, Clock3, Search, ShieldCheck, UserRound, Users, X } from "lucide-react"
+import { Check, Clock3, Eye, Search, ShieldCheck, UserRound, Users, X } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { ageFromDob, formatDate, SEX_LABEL } from "@/lib/format"
 import { useStore } from "@/lib/store"
 
 const STATUS_LABEL = {
@@ -16,10 +25,21 @@ const STATUS_LABEL = {
 
 type Filter = "semua" | "menunggu" | "lulus" | "tolak"
 
+function formatDateTime(iso?: string | null) {
+  if (!iso) return "—"
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return new Intl.DateTimeFormat("ms-MY", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(parsed)
+}
+
 export function ApplicationsScreen() {
   const { profile, applications, centres, approve, reject, busy } = useStore()
   const [filter, setFilter] = useState<Filter>("menunggu")
   const [query, setQuery] = useState("")
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
 
   const counts = {
     menunggu: applications.filter((item) => item.status === "menunggu").length,
@@ -33,6 +53,10 @@ export function ApplicationsScreen() {
       .filter((item) => !needle || item.fullName.toLocaleLowerCase("ms").includes(needle) || item.email.toLocaleLowerCase("ms").includes(needle))
       .sort((a, b) => (a.status === "menunggu" ? -1 : 0) - (b.status === "menunggu" ? -1 : 0))
   }, [applications, filter, query])
+
+  const selected = applications.find((item) => item.userId === selectedUserId) ?? null
+  const selectedCentre = selected ? centres.find((item) => item.id === selected.centreId) ?? null : null
+  const selectedAge = selected?.dateOfBirth ? ageFromDob(selected.dateOfBirth) : null
 
   if (profile?.role !== "super_admin") {
     return (
@@ -146,6 +170,9 @@ export function ApplicationsScreen() {
                 </div>
                 {pending ? (
                   <div className="mt-5 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => setSelectedUserId(account.userId)}>
+                      <Eye className="mr-2 size-4" /> Butiran
+                    </Button>
                     <Button className="h-11 rounded-xl" disabled={busy} onClick={() => {
                       void approve(account)
                         .then(() => toast.success(`${account.fullName} diluluskan.`))
@@ -162,8 +189,13 @@ export function ApplicationsScreen() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground">
-                    {approved ? "Akses portal telah diluluskan." : "Permohonan ini ditolak."}
+                  <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-muted-foreground">
+                      {approved ? "Akses portal telah diluluskan." : "Permohonan ini ditolak."}
+                    </p>
+                    <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => setSelectedUserId(account.userId)}>
+                      <Eye className="mr-2 size-4" /> Butiran
+                    </Button>
                   </div>
                 )}
               </article>
@@ -171,6 +203,113 @@ export function ApplicationsScreen() {
           })}
         </div>
       )}
+
+      <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelectedUserId(null) }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+          {selected ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Butiran permohonan</DialogTitle>
+                <DialogDescription>
+                  Semak maklumat pendaftaran pemohon sebelum membuat keputusan akses portal.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <UserRound className="size-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="break-words text-base font-semibold tracking-tight">{selected.fullName}</p>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${selected.status === "menunggu" ? "border-amber-400/30 bg-amber-400/10 text-amber-200" : selected.status === "lulus" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" : "border-border bg-secondary text-muted-foreground"}`}>
+                        {STATUS_LABEL[selected.status]}
+                      </span>
+                    </div>
+                    <p className="mt-1 break-all text-sm text-muted-foreground">{selected.email}</p>
+                  </div>
+                </div>
+
+                <dl className="grid gap-3 rounded-xl border border-border/80 bg-secondary/25 p-4 sm:grid-cols-2">
+                  <DetailItem label="Telefon" value={selected.phone || "Tiada"} />
+                  <DetailItem label="Jantina" value={selected.sex ? SEX_LABEL[selected.sex] : "Tidak dinyatakan"} />
+                  <DetailItem
+                    label="Tarikh lahir"
+                    value={selected.dateOfBirth ? `${formatDate(selected.dateOfBirth)}${selectedAge != null ? ` (${selectedAge} tahun)` : ""}` : "Tidak dinyatakan"}
+                  />
+                  <DetailItem
+                    label="Centre dialisis"
+                    value={selectedCentre ? `${selectedCentre.name}, ${selectedCentre.city}, ${selectedCentre.state}` : "Belum dipilih"}
+                  />
+                  <DetailItem label="Tarikh permohonan" value={formatDateTime(selected.createdAt)} />
+                  {selected.reviewedAt ? (
+                    <DetailItem label="Tarikh semakan" value={formatDateTime(selected.reviewedAt)} />
+                  ) : null}
+                  <DetailItem
+                    label="Profil pendaftaran"
+                    value={selected.profileComplete === false ? "Belum lengkap" : "Lengkap"}
+                  />
+                </dl>
+
+                <p className="rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+                  Privasi klinikal: berat kering, akses vaskular, jadual, diagnosis, sesi dialisis dan rekod darah tidak dipaparkan di halaman pentadbir.
+                </p>
+              </div>
+
+              <DialogFooter>
+                <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => setSelectedUserId(null)}>
+                  Tutup
+                </Button>
+                {selected.status === "menunggu" ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 rounded-xl"
+                      disabled={busy}
+                      onClick={() => {
+                        void reject(selected.userId)
+                          .then(() => {
+                            toast.success("Permohonan ditolak.")
+                            setSelectedUserId(null)
+                          })
+                          .catch((reason: unknown) => toast.error(reason instanceof Error ? reason.message : "Gagal menolak."))
+                      }}
+                    >
+                      <X className="mr-2 size-4" /> Tolak
+                    </Button>
+                    <Button
+                      type="button"
+                      className="h-10 rounded-xl"
+                      disabled={busy}
+                      onClick={() => {
+                        void approve(selected)
+                          .then(() => {
+                            toast.success(`${selected.fullName} diluluskan.`)
+                            setSelectedUserId(null)
+                          })
+                          .catch((reason: unknown) => toast.error(reason instanceof Error ? reason.message : "Gagal meluluskan."))
+                      }}
+                    >
+                      <Check className="mr-2 size-4" /> Luluskan akaun
+                    </Button>
+                  </>
+                ) : null}
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function DetailItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-1 break-words text-sm font-medium text-foreground">{value}</dd>
     </div>
   )
 }
