@@ -8,6 +8,7 @@ import { ParameterCharts, resultRows } from "@/components/parameter-charts"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { createUuid } from "@/lib/client-crypto"
 import {
   buildLabAnalysis,
   fromBloodRecords,
@@ -318,7 +319,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
     const existing = pendingLabs.current.get(row.takenOn) ?? ownLabs.find((item) => item.takenOn === row.takenOn)
     if (existing?.[mapped.field] != null) return
     const base: BloodRecord = existing ?? {
-      id: crypto.randomUUID(),
+      id: createUuid(),
       patientId,
       takenOn: row.takenOn,
       hemoglobin: null,
@@ -343,7 +344,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
     if (!latest || !patientId) return
     const now = new Date().toISOString()
     const row: LabObservation = {
-      id: crypto.randomUUID(),
+      id: createUuid(),
       patientId,
       documentId,
       takenOn: "",
@@ -405,7 +406,7 @@ export function LabArchivePanel({ sections = ["upload", "charts", "diet", "analy
       setAnalysisStage("saving")
       const createdAt = new Date().toISOString()
       const stored = {
-        id: crypto.randomUUID(),
+        id: createUuid(),
         patientId,
         documentId: activeId,
         createdAt,

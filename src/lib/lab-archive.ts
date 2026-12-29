@@ -1,3 +1,4 @@
+import { createUuid, sha256HexBytes } from "@/lib/client-crypto"
 import { normaliseLabUnit, parseLabText, validateLabFile, type ExtractionStatus, type ParsedObservation } from "@/lib/lab-parse"
 import { PATIENT_STATUS, type ExtractionDiagnostic } from "@/lib/pdf-text"
 import type { DataSource } from "@/lib/types"
@@ -114,9 +115,7 @@ export function recordsForPatient<T extends { patientId: string }>(rows: T[], pa
 }
 
 export async function sha256Hex(bytes: Uint8Array) {
-  const copy = new Uint8Array(bytes)
-  const digest = await crypto.subtle.digest("SHA-256", copy)
-  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("")
+  return sha256HexBytes(bytes)
 }
 
 export function draftFromText(input: {
@@ -178,7 +177,7 @@ export function draftFromText(input: {
     processingStatus: input.processingStatus === "membaca" ? "membaca" : parsedRows.length > 0 ? "selesai" : "gagal",
   }
   const observations: LabObservation[] = input.processingStatus === "membaca" ? [] : (parsed?.observations ?? []).map((item) => ({
-    id: crypto.randomUUID(),
+    id: createUuid(),
     patientId: input.patientId,
     documentId: input.id,
     takenOn: parsed?.reportDate ?? "",
@@ -235,7 +234,7 @@ export function applyConfirmation(
 export function auditChange(previous: LabObservation, next: LabObservation, changedAt: string): LabAudit | null {
   if (previous.value === next.value && previous.unit === next.unit && previous.takenOn === next.takenOn) return null
   return {
-    id: crypto.randomUUID(),
+    id: createUuid(),
     observationId: next.id,
     patientId: next.patientId,
     previousValue: previous.value == null ? "" : String(previous.value),
@@ -335,7 +334,7 @@ export async function importLabDocument(
     return { error: null, duplicate, document: null, observations: [] as LabObservation[] }
   }
   const draft = draftFromText({
-    id: input.id ?? crypto.randomUUID(),
+    id: input.id ?? createUuid(),
     patientId: input.patientId,
     fileName: input.fileName,
     mime: input.mime,

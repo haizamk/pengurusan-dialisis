@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { createUuid } from "@/lib/client-crypto"
 import { estimatedNetRemovalL, ufRateFromMachine } from "@/lib/monitoring"
 import { analyseUf } from "@/lib/uf"
 import { previousCompletedSession } from "@/lib/queries"
@@ -248,7 +249,7 @@ export function SessionEditor({
       return
     }
     const next: DialysisSession = {
-      id: draft.id ?? crypto.randomUUID(),
+      id: draft.id ?? createUuid(),
       patientId: patient.id,
       centreId: draft.centreId,
       sessionDate: draft.sessionDate,

@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { createUuid } from "@/lib/client-crypto"
 import { ACCESS_LABEL } from "@/lib/format"
 import { useStore } from "@/lib/store"
 import type { AccessType, Patient, Sex } from "@/lib/types"
@@ -121,7 +122,7 @@ export function PatientDialog({
       return
     }
     const next: Patient = {
-      id: patient?.id ?? crypto.randomUUID(),
+      id: patient?.id ?? createUuid(),
       fullName: draft.fullName.trim(),
       mrn: draft.mrn.trim(),
       sex: draft.sex,
@@ -269,6 +270,8 @@ export function CentreDialog({
   const [city, setCity] = useState("")
   const [state, setState] = useState("")
   const [phone, setPhone] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const [seenOpen, setSeenOpen] = useState(open)
   if (open && !seenOpen) {
     setSeenOpen(true)
@@ -276,25 +279,36 @@ export function CentreDialog({
     setCity("")
     setState("")
     setPhone("")
+    setSaving(false)
+    setFormError(null)
   } else if (!open && seenOpen) {
     setSeenOpen(false)
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (saving) return
+    setFormError(null)
     if (!name.trim() || !city.trim() || !state.trim()) {
-      toast.error("Nama centre, bandar, dan negeri diperlukan.")
+      const message = "Nama centre, bandar, dan negeri diperlukan."
+      setFormError(message)
+      toast.error(message)
       return
     }
+    setSaving(true)
     try {
       await saveCentre(
-        { id: crypto.randomUUID(), name: name.trim(), city: city.trim(), state: state.trim(), phone: phone.trim() },
+        { id: createUuid(), name: name.trim(), city: city.trim(), state: state.trim(), phone: phone.trim() },
         "insert",
       )
       toast.success("Centre baharu ditambah.")
       onOpenChange(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Gagal menyimpan centre.")
+      const message = error instanceof Error ? error.message : "Gagal menyimpan centre."
+      setFormError(message)
+      toast.error(message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -308,6 +322,11 @@ export function CentreDialog({
           </DialogDescription>
         </DialogHeader>
         <form className="grid gap-3" onSubmit={submit}>
+          {formError ? (
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </p>
+          ) : null}
           <Field label="Nama centre">
             <Input className="h-11" value={name} onChange={(event) => setName(event.target.value)} />
           </Field>
@@ -323,11 +342,11 @@ export function CentreDialog({
             <Input className="h-11" value={phone} onChange={(event) => setPhone(event.target.value)} />
           </Field>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
               Batal
             </Button>
-            <Button type="submit" className="h-11">
-              Simpan centre
+            <Button type="submit" className="h-11" disabled={saving}>
+              {saving ? "Menyimpan..." : "Simpan centre"}
             </Button>
           </DialogFooter>
         </form>

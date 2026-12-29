@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { NextResponse } from "next/server"
+import { connection, NextResponse } from "next/server"
 import { requireSuperAdmin } from "@/lib/server/auth"
 import { isDatabaseConfigured, mapCentre, query } from "@/lib/server/db"
 
 export async function GET() {
+  await connection()
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ centres: [] })
   }

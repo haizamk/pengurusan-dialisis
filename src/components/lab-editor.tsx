@@ -16,6 +16,7 @@ import {
   ureaReductionRatio,
   type MarkerKey,
 } from "@/lib/blood"
+import { createUuid } from "@/lib/client-crypto"
 import { formatNumber } from "@/lib/format"
 import { useStore } from "@/lib/store"
 import type { BloodRecord } from "@/lib/types"
@@ -130,7 +131,7 @@ export function LabEditor({
       }
     }
     const next: BloodRecord = {
-      id: draft.id ?? crypto.randomUUID(),
+      id: draft.id ?? createUuid(),
       patientId: draft.patientId,
       takenOn: draft.takenOn,
       hemoglobin: parsed.hemoglobin,

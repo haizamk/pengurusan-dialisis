@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/client-crypto"
 import { requestLabExtract } from "@/lib/lab-gemini-client"
 import { textFromGeminiReport } from "@/lib/lab-gemini"
 import { labFileKind, type ParsedObservation } from "@/lib/lab-parse"
@@ -207,7 +208,7 @@ export async function extractReport(
   options?: { gemini?: typeof requestLabExtract | null },
 ): Promise<ExtractionOutcome> {
   const started = Date.now()
-  const attemptId = crypto.randomUUID()
+  const attemptId = createUuid()
   const diagnostic = blankDiagnostic(attemptId)
   const empty = { observations: [] as ParsedObservation[], reportDate: null as string | null, dateUncertain: true }
   const kind = labFileKind(file, bytes)

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { createUuid } from "@/lib/client-crypto"
 import { useStore } from "@/lib/store"
 
 const KINDS = [
@@ -90,7 +91,7 @@ export default function Page() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!body.trim()) return
-          const next = [{ id: crypto.randomUUID(), kind, recordedOn, body: body.trim() }, ...entries]
+          const next = [{ id: createUuid(), kind, recordedOn, body: body.trim() }, ...entries]
           window.localStorage.setItem(storageKey(patient.id), JSON.stringify(next))
           setEntries(next)
           setBody("")
